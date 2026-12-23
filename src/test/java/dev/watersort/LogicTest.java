@@ -1,0 +1,187 @@
+package dev.watersort;
+
+import java.util.*;
+import com.google.gson.*;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.entity.EntityEquipment;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.core.Direction;
+import static dev.watersort.Model.*;
+
+public final class LogicTest {
+    static int checks;
+    static void check(boolean ok) {
+        if (!ok) throw new AssertionError("check "+checks);
+        checks++;
+    }
+    static void reject(Runnable f) {
+        try { f.run(); throw new AssertionError("expected rejection"); }
+        catch (IllegalArgumentException expected) { checks++; }
+    }
+    static Sample block(String id,int limit) { return new Sample(id,new JsonPrimitive("item"),limit,null); }
+
+    public static void main(String[] args) {
+        var p=new Point(100,65,100);
+        for (Point delta:List.of(new Point(1,0,0),new Point(-1,0,0),new Point(0,0,1),new Point(0,0,-1))) {
+            Line l=new Line(p,p.add(delta,99));
+            check(l.size()==100 && l.at(0).equals(p) && l.at(99).equals(l.end()) && l.at(10).equals(p.add(delta,10)));
+        }
+        reject(()->new Line(p,new Point(0,65,0)).size());
+        reject(()->new Line(p,new Point(100,66,100)).size());
+        var model=new Model();
+        Lane lane=new Lane(false,2,new Line(p,new Point(100,65,87)));
+        model.lanes.put("L2",lane);
+        Sample a=block("a",64),b=block("b",64),gap=block("gap",64),frame=block(null,16);
+        check(model.entries().isEmpty());
+        lane.raw=new ArrayList<>(List.of(gap,gap,a,gap,b,frame,frame,a,gap,gap,gap,b,gap,gap));
+        var items=model.entries();
+        check(items.stream().map(Entry::index).toList().equals(List.of(2,3,4,5,6,7,11)));
+        check(items.getLast().group()==2 && items.getLast().slot()==2);
+        check(items.get(3).key(Kind.LANE).equals("左 16 · 水道 2"));
+        check(items.get(3).key(Kind.GROUP).equals("左 16 · 组 1"));
+        check(items.get(3).key(Kind.SLOT).equals("左 16 · 个 6"));
+        var firstBox=new Address(Kind.LANE,1,64,false);
+        var secondBox=new Address(Kind.LANE,1,64,true);
+        check(firstBox.key(false).equals(boxKey(false,64,Kind.LANE,1)));
+        check(!secondBox.key(false).equals(firstBox.key(false)));
+        check(!secondBox.key(false).equals(secondBox.key(true)));
+        reject(()->new Address(Kind.LANE,1,16,true));
+        reject(()->new Address(Kind.GROUP,1,64,true));
+        Set<String> keys=new HashSet<>();
+        for (boolean side:List.of(false,true)) for (int n=1;n<=5;n++) {
+            var row=new Lane(side,n,new Line(p,new Point(1,65,100)));
+            for (int i=0;i<100;i++) for (int limit:new int[]{16,64}) {
+                Entry e=new Entry(row,i,block("x",limit));
+                for (Address target:e.targets()) keys.add(target.key(side));
+                check(e.targets().size()==(limit==64?4:3));
+                check(e.group()*10+e.slot()-10==i+1);
+            }
+        }
+        check(keys.size()==110);
+        var layout=sequence(5,10);
+        check(layout.size()==46);
+        check(layout.get(0).equals(firstBox) && layout.get(1).equals(secondBox));
+        check(layout.get(2).equals(new Address(Kind.LANE,1,16,false)));
+        check(layout.get(14).equals(new Address(Kind.LANE,5,16,false)));
+        check(layout.get(15).equals(new Address(Kind.GROUP,1,64,false)));
+        check(layout.get(16).equals(new Address(Kind.GROUP,1,16,false)));
+        for (int i=2;i<=10;i++) check(layout.get(15+i).equals(new Address(Kind.GROUP,i,64,false)));
+        check(layout.get(26).equals(new Address(Kind.SLOT,1,64,false)));
+        check(layout.getLast().equals(new Address(Kind.SLOT,10,16,false)));
+        check(new HashSet<>(layout).size()==46);
+        for (boolean right:List.of(false,true)) {
+            for (var address:sequence(5,10)) check(keys.remove(address.key(right)));
+            for (int i=0;i<100;i++) {
+                Lane single=new Lane(right,1,new Line(p,new Point(1,65,100)));
+                Entry e=new Entry(single,i,block("x",64));
+                check(e.targets().containsAll(List.of(firstBox,secondBox)));
+                check(new Entry(single,i,frame).key(Kind.LANE).equals(layout.get(2).key(right)));
+            }
+        }
+        // 16-stack group 2..10 can be bound individually but are absent from this physical layout.
+        for (boolean right:List.of(false,true)) for (int group=2;group<=10;group++)
+            check(keys.remove(boxKey(right,16,Kind.GROUP,group)));
+        check(keys.isEmpty());
+        for (int aCount=0;aCount<=5;aCount++) for (int bCount=0;bCount<=5;bCount++)
+            for (boolean spaceA:List.of(true,false)) for (boolean spaceB:List.of(true,false)) {
+                var pair=new LaneCheck();
+                check(pair.decide(3,0)==LaneCheck.Result.CHECK_B);
+                pair.observe(true,bCount,spaceB,1);
+                check(pair.decide(3,1)==LaneCheck.Result.CHECK_A);
+                pair.observe(false,aCount,spaceA,2);
+                var result=pair.decide(3,2);
+                if (aCount==3 && bCount==0) check(result==LaneCheck.Result.ALREADY_A);
+                else if (aCount==0 && bCount==3) check(result==LaneCheck.Result.ALREADY_B);
+                else if (aCount+bCount>0) check(result==LaneCheck.Result.INVALID);
+                else check(result==(spaceA ? LaneCheck.Result.PUT_A : spaceB ? LaneCheck.Result.PUT_B : LaneCheck.Result.FULL));
+                check(pair.decide(3,LaneCheck.MAX_AGE+2)==LaneCheck.Result.CHECK_B);
+            }
+        Point q=new Point(101,65,100);
+        model.bind(Map.of("A",new Box(p,q)));
+        check(model.boxes.get("A").contains(q) && model.boxes.get("A").slots()==54);
+        reject(()->model.bind(Map.of("B",new Box(q,null),"C",new Box(new Point(0,0,0),null))));
+        check(model.boxes.size()==1);
+        Gson gson=new Gson();
+        Model copy=gson.fromJson(gson.toJson(model),Model.class);
+        check(copy.entries().size()==7 && copy.boxes.get("A").equals(new Box(p,q)));
+        check(copy.count16==3 && copy.count64==3);
+        copy.rotate(List.of("A","B"));
+        check(copy.boxes.get("B").contains(q) && !copy.boxes.containsKey("A"));
+        copy.undo();
+        copy.bind(Map.of("B",new Box(new Point(200,1,2),null)));
+        copy.retarget("B",new Box(p,q));
+        check(copy.boxes.get("B").contains(q) && !copy.boxes.get("A").contains(q));
+        copy.clearBoxes(List.of("A","B"));
+        check(copy.boxes.isEmpty());
+        copy.undo();
+        check(copy.boxes.size()==2);
+        check(copy.expected(64)==247 && copy.expected(16)==247);
+        reject(()->change(0,2,3));
+        check(change(1,1,3).equals(new Change(1,1,62)));
+        for (int i=0;i<100;i++) check(decide(i,3)==(i==0?Action.PUT:i==3?Action.CORRECT:Action.WARN));
+        reject(()->plan(new int[]{1,1},3));
+        check(plan(new int[]{0,1,64},3).equals(List.of(new Move(1,1,1),new Move(2,2,64))));
+        Random random=new Random(123);
+        for (int t=0;t<1000;t++) {
+            int[] inv=random.ints(36,0,17).toArray();
+            int goal=random.nextInt(1,17);
+            var moves=plan(inv,goal);
+            check(moves.stream().mapToInt(Move::take).sum()==goal);
+            for (var move:moves) check(move.total()==inv[move.slot()] && move.take()<=move.total());
+        }
+        vanilla(args);
+        System.out.println("WaterSort: "+checks+" checks passed");
+    }
+    static void vanilla(String[] args) {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        var lookup=net.minecraft.data.registries.VanillaRegistries.createWorldLookup();
+        net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup).forEach(c->c.apply());
+        check(new ItemStack(Items.ENDER_PEARL).getMaxStackSize()==16);
+        check(new ItemStack(Items.STONE).getMaxStackSize()==64);
+        for (Direction face:Direction.Plane.HORIZONTAL) {
+            var state=Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING,face);
+            Direction left=ChestBlock.getConnectedDirection(state.setValue(ChestBlock.TYPE,ChestType.LEFT));
+            Direction right=ChestBlock.getConnectedDirection(state.setValue(ChestBlock.TYPE,ChestType.RIGHT));
+            check(left.getOpposite()==right);
+        }
+        Inventory bag=new Inventory(null,new EntityEquipment());
+        FillTest.verify(bag);
+        if (args.length>0) FillTest.profile(args[0],bag,lookup.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE));
+        for (ChestMenu m:List.of(ChestMenu.threeRows(1,bag),ChestMenu.sixRows(2,bag))) {
+            int n=m.getRowCount()*9;
+            check(m.slots.size()==n+36);
+            for (int i=0;i<m.slots.size();i++) check(m.getSlot(i).container==(i<n?m.getContainer():bag));
+            for (int amount=1;amount<=64;amount++) for (int loose=0;loose<=64;loose++) {
+                m.getContainer().setItem(n-1,new ItemStack(Items.SHEARS));
+                m.getContainer().setItem(n-2,new ItemStack(Items.BARRIER,loose));
+                m.getContainer().setItem(0,new ItemStack(Items.STONE,3));
+                Slots test=new Slots(m);
+                check(test.total()==64+loose+3);
+                Change c=test.withdraw(amount,true);
+                check(test.balance()==64+loose-amount && test.total()==67+loose-amount);
+                check(c.shearsOut()==(loose>=amount?0:1));
+                check(test.contents[0].getCount()==3 && test.count(test.shear,false)==c.shearsOut());
+                check(test.staged<0 || test.contents[test.staged].isEmpty());
+            }
+            m.getContainer().setItem(n-2,ItemStack.EMPTY);
+            reject(()->new Slots(m).withdraw(3,false));
+            bag.setItem(1,new ItemStack(Items.BARRIER,64));
+            Slots normal=new Slots(m);
+            normal.withdraw(3,false);
+            check(normal.balance()==61 && normal.count(normal.barrier,false)==3);
+            bag.setItem(1,ItemStack.EMPTY);
+            Slots transfer=new Slots(m);
+            transfer.move(transfer.stage(new ItemStack(Items.ENDER_PEARL,3)),1,3);
+            check(transfer.contents[1].getCount()==3 && transfer.contents[transfer.staged].isEmpty());
+            for (int i=0;i<36;i++) bag.setItem(i,new ItemStack(Items.DIRT));
+            reject(()->new Slots(m).withdraw(3,true));
+            for (int i=0;i<36;i++) bag.setItem(i,ItemStack.EMPTY);
+        }
+    }
+}

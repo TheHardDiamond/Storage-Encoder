@@ -1,0 +1,234 @@
+package dev.watersort;
+
+import java.util.*;
+import net.fabricmc.fabric.api.client.screen.v1.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.item.ItemStack;
+import static dev.watersort.Model.*;
+
+final class FillSession {
+    record Snapshot(List<ItemStack> items,long when) {}
+    final WaterSort mod;
+    final Minecraft mc;
+    final ChestMenu menu;
+    final Point pos;
+    final Box box;
+    final String key;
+    final Address addr;
+    final boolean right,paired;
+    Button fill,auto,prev,next;
+    boolean synced,running,finished,halted;
+    int age,index,delay,page,preview;
+    long expires=Long.MAX_VALUE;
+    FillPlan plan;
+    List<Slots> steps=List.of();
+    Slots current;
+    String status="等待箱子同步";
+    FillSession(WaterSort mod,ContainerScreen screen,Point pos,String key) {
+        this.mod=mod;
+        mc=mod.world.mc;
+        this.pos=pos;
+        this.key=key;
+        right=key.startsWith("右");
+        addr=Address.parse(key);
+        paired=addr.kind()==Kind.LANE && addr.limit()==64;
+        box=mod.model().boxes.get(key);
+        menu=screen.getMenu();
+    }
+    void attach(ContainerScreen screen,int width,int height) {
+        int x=width/2+90,y=height/2-80,w=Math.min(112,width-x-2);
+        int cols=Math.max(1,(w-4)/18),perPage=cols*8;
+        int left=width/2-90-w;
+        preview=Math.min(preview,(box.slots()-1)/perPage);
+        Button flip=Button.builder(Component.literal("下一页"),b->preview=(preview+1)%((box.slots()-1)/perPage+1))
+                .bounds(left,y+163,w,18).build();
+        flip.visible=false;
+        Screens.getWidgets(screen).add(flip);
+        fill=Button.builder(Component.literal("填充本箱"),b->begin()).bounds(x,y+69,w,20).build();
+        auto=Button.builder(Component.empty(),b->{
+            mod.autoFill=!mod.autoFill;
+            if (mod.autoFill && !running && !finished) begin();
+            buttons();
+        }).bounds(x,y+92,w,20).build();
+        prev=Button.builder(Component.literal("◀"),b->{page--;buttons();}).bounds(x,y+140,w/2-1,18).build();
+        next=Button.builder(Component.literal("▶"),b->{page++;buttons();}).bounds(x+w/2+1,y+140,w/2-1,18).build();
+        Screens.getWidgets(screen).addAll(List.of(fill,auto,prev,next,
+                Button.builder(Component.literal("停止填充"),b->halt("已停止，重新开箱可继续核对"))
+                        .bounds(x,y+115,w,19).build()));
+        buttons();
+        ScreenEvents.afterExtract(screen).register((s,g,mx,my,d)->{
+            boolean show=plan!=null && plan.target.size()==box.slots() && issues()==0;
+            flip.visible=show && perPage<box.slots();
+            if (show) {
+                int start=preview*perPage;
+                int end=Math.min(start+perPage,box.slots());
+                int x0=left+(w-cols*18)/2;
+                g.fill(left,y-4,left+w,y+16+18*((end-start+cols-1)/cols),0xea111c26);
+                g.text(mc.font,"目标 "+(start+1)+"–"+end,left+2,y+1,0xff7be6ca);
+                for (int i=start;i<end;i++) {
+                    var item=plan.target.get(i);
+                    int px=x0+18*((i-start)%cols),py=y+14+18*((i-start)/cols);
+                    boolean ok=ItemStack.matches(item,menu.getSlot(i).getItem());
+                    g.fill(px,py,px+17,py+17,item.isEmpty()?0xff263440:ok?0xff22544a:0xff77572e);
+                    if (!item.isEmpty()) {
+                        g.item(item,px,py);
+                        if (mx>=px && mx<px+17 && my>=py && my<py+17)
+                            g.setTooltipForNextFrame(mc.font,Component.literal("第 "+(i+1)+" 格  "+item.getHoverName().getString()
+                                    +" ×"+item.getCount()+(ok?"  已符合":"  待填充")),mx,my);
+                    }
+                }
+            }
+            g.fill(x,y-4,x+w,y+67,0xeb111c26);
+            var f=mc.font;
+            String title=addr.label(right);
+            g.text(f,side(right)+addr.limit()+" 堆叠",x+3,y+2,0xff7be6ca);
+            g.text(f,title.substring(title.indexOf("·")+2),x+3,y+15,0xffeef3f8);
+            g.text(f,mod.model().looseOrder?"原位补缺":"严格顺序",x+3,y+28,0xffb5c4d1);
+            if (plan!=null && plan.problems.isEmpty()) {
+                g.text(f,"待补 "+plan.missing+" 种",x+3,y+41,0xffeef3f8);
+                g.text(f,"占位 "+plan.markers,x+3,y+54,0xffffda82);
+            } else if (issues()>0) g.text(f,"异常 "+issues()+" 项",x+3,y+44,0xffff9077);
+            String line=status;
+            if (issues()>0) {
+                var issue=plan.problems.get(page);
+                line=(page+1)+"/"+issues()+"  "+issue.text();
+                if (!issue.icon().isEmpty()) g.item(issue.icon(),x+w/2-8,y+163);
+            }
+            int span=Math.min(width-4,f.width(line)+10);
+            g.fill((width-span)/2,1,(width+span)/2,15,0xf8101923);
+            g.centeredText(f,f.plainSubstrByWidth(line,span-4),width/2,4,
+                    issues()>0 || halted ? 0xffff987d : 0xffa0f6dd);
+        });
+    }
+    int issues() { return plan==null ? 0 : plan.problems.size(); }
+    void buttons() {
+        page=Math.clamp(page,0,Math.max(0,issues()-1));
+        prev.visible=next.visible=issues()>1;
+        prev.active=page>0;
+        next.active=page+1<issues();
+        fill.active=!halted && !running && !finished && !steps.isEmpty() && issues()==0;
+        auto.setMessage(Component.literal("自动填箱"+(mod.autoFill?"开":"关")));
+        auto.active=mod.autoFill || fill.active || finished;
+    }
+    void validate() {
+        if (mc.gameMode==null || mc.player==null || mc.player.isSpectator() || mc.player.containerMenu!=menu
+                || mod.bulk!=this || !(mc.gui.screen() instanceof ContainerScreen s) || s.getMenu()!=menu
+                || !mc.player.isWithinBlockInteractionRange(WorldIO.pos(pos),0.5)
+                || !box.equals(mod.world.chest(pos)) || !box.equals(mod.model().boxes.get(key))
+                || menu.getRowCount()*9!=box.slots() || menu.slots.size()!=box.slots()+36)
+            throw new IllegalArgumentException("箱位、距离或容器结构变化");
+        if (!menu.getCarried().isEmpty()) throw new IllegalArgumentException("请先放回鼠标上的物品");
+        for (int i=0;i<menu.slots.size();i++)
+            if (menu.getSlot(i).container!=(i<box.slots()?menu.getContainer():mc.player.getInventory()))
+                throw new IllegalArgumentException("背包或箱子布局异常");
+    }
+    void remember() {
+        if (paired) mod.recent.put(key,new Snapshot(List.copyOf(Arrays.asList(current.contents).subList(0,current.size)),WaterSort.now()));
+    }
+    void check() {
+        current=new Slots(menu);
+        remember();
+        steps=List.of();
+        plan=new FillPlan(mod.model(),addr,right,mod.world::stack);
+        List<ItemStack> here=Arrays.asList(current.contents).subList(0,current.size);
+        if (paired) {
+            var other=new Address(Kind.LANE,addr.number(),64,!addr.second());
+            String mate=other.key(right);
+            Snapshot snap=mod.recent.get(mate);
+            if (!mod.model().boxes.containsKey(mate)) plan.error("未绑定 "+other.label(right));
+            else if (snap==null || WaterSort.now()-snap.when>LaneCheck.MAX_AGE) {
+                plan.error("已记录本箱，请开 "+(addr.second()?"A":"B")+" 箱查重，60 秒内有效");
+            } else {
+                expires=snap.when+LaneCheck.MAX_AGE;
+                plan.layout(addr.second()?snap.items:here,addr.second()?here:snap.items);
+                if (plan.needsA) plan.error("请先填完 A 箱，再开 B 箱");
+            }
+        } else plan.layout(here,null);
+        if (issues()==0) {
+            try {
+                steps=plan.prepare(current);
+                if (steps.isEmpty()) done();
+                else if (!mc.player.hasInfiniteMaterials()) {
+                    steps=List.of();
+                    plan.error("整箱填充需要创造模式");
+                } else status="待补 "+plan.missing+" 种，箱尾 "+plan.markers/64+" 把剪刀 + "+plan.markers%64+" 屏障";
+            } catch (IllegalArgumentException e) { plan.error(e.getMessage()); }
+        }
+        buttons();
+    }
+    void begin() {
+        if (!fill.active) return;
+        try {
+            validate();
+            if (!current.unchanged(menu)) throw new IllegalArgumentException("内容已变，请重新核对");
+            running=true;
+            buttons();
+        } catch (RuntimeException e) { halt(e.getMessage()); }
+    }
+    void halt(String message) {
+        running=false;
+        halted=true;
+        mod.autoFill=false;
+        mod.recent.remove(key);
+        status=message;
+        plan=null;
+        buttons();
+        mod.tell(message);
+    }
+    void done() {
+        finished=true;
+        running=false;
+        plan.missing=0;
+        status="已核对 "+current.total()+" / "+plan.goal+(paired && !addr.second()?"，请继续核对 B 箱":"");
+        boolean changed=false;
+        for (Entry e:plan.covered) {
+            int value=mod.mask(e) | (1<<addr.kind().ordinal());
+            if (value!=mod.mask(e)) {
+                mod.model().progress.put(e.id(),value);
+                changed=true;
+            }
+        }
+        if (changed) mod.save();
+        buttons();
+    }
+    void tick() {
+        if (halted) return;
+        age++;
+        if (!synced || age<5) {
+            if (age>100) halt("未收到箱子数据");
+            return;
+        }
+        try {
+            if (running || finished) {
+                validate();
+                if (!current.unchanged(menu)) throw new IllegalArgumentException("箱子或背包变化，请重新打开核对");
+                if (finished) { remember(); return; }
+                if (WaterSort.now()>expires) throw new IllegalArgumentException("查重过期，请重新打开另一箱");
+                if (delay>0) { delay--; return; }
+                if (index==steps.size()) { remember(); done(); return; }
+                Slots step=steps.get(index);
+                step.execute(mc,menu);
+                current=step;
+                index++;
+                status="填充 "+index+" / "+steps.size()+"　请勿关箱或移动物品";
+                delay=index==steps.size()?10:1;
+                return;
+            }
+            if (!menu.getCarried().isEmpty()) {
+                if (current!=null) halt("已手动操作，请重新开箱核对");
+                return;
+            }
+            validate();
+            if (current==null) {
+                check();
+                if (mod.autoFill && fill.active) begin();
+            } else if (!current.unchanged(menu)) halt("箱子或背包变化，请重新开箱核对");
+            else if (WaterSort.now()>expires) halt("查重过期，请重新打开另一箱");
+            else remember();
+        } catch (RuntimeException ex) { halt(ex.getMessage()); }
+    }
+}

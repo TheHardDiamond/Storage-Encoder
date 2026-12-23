@@ -1,0 +1,5 @@
+.gradle/
+build/
+inspect/
+run/
+logs/
