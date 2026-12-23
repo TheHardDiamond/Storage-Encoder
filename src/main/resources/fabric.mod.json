@@ -3,6 +3,7 @@
   "id": "watersort",
   "version": "1.3.0",
   "name": "Storage Encoder",
+  "license": "GPL-3.0-only",
   "description": "A client-side Fabric mod for planning, validating, and filling encoding chests in large-scale Minecraft redstone storage systems.",
   "environment": "client",
   "mixins": ["watersort.mixins.json"],

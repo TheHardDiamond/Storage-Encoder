@@ -108,3 +108,9 @@ Minecraft Java 26.3 的纯客户端 Fabric Mod。使用 Java 25、Fabric Loader 
 ## 开发与验证
 
 使用 Java 25，在项目目录运行 `./gradlew build`（Windows 使用 `./gradlew.bat build`）。生成的模组位于 `build/libs/`。构建会执行 LogicTest、FillTest 和 FillerTest，覆盖编号、冲突、改绑撤销、原版单双箱、找零、清单、严格顺序、比较器目标和 A/B 分配。独立客户端测试使用 `./gradlew.bat runClient -Psmoke`，测试代码不会打入发布包。
+
+## 许可证
+
+Storage Encoder 采用 [GNU 通用公共许可证第 3 版](LICENSE)，仅限第 3 版（`GPL-3.0-only`）。
+
+Storage Encoder is licensed under the [GNU General Public License, version 3 only](LICENSE).

@@ -17,6 +17,9 @@ java {
     toolchain.languageVersion = JavaLanguageVersion.of(25)
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('jar') {
+    from('LICENSE')
+}
 tasks.register('checkLogic', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
