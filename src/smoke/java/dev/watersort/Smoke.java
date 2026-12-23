@@ -1,0 +1,546 @@
+package dev.watersort;
+
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.core.*;
+import net.minecraft.world.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.decoration.Cushion;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.phys.*;
+import static dev.watersort.Model.*;
+
+public final class Smoke implements FabricClientGameTest {
+    static void open(ClientGameTestContext t,BlockPos pos) {
+        t.runOnClient(mc->mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atCenterOf(pos),Direction.NORTH,pos,false)));
+        t.waitFor(mc->WaterSort.instance.deposit!=null && WaterSort.instance.deposit.synced);
+        t.waitTicks(6);
+    }
+    static void close(ClientGameTestContext t) {
+        t.runOnClient(mc->mc.player.closeContainer());
+        t.waitTicks(3);
+    }
+    @Override public void runTest(ClientGameTestContext test) {
+        try (var game=test.worldBuilder().create()) {
+            game.getConnection().waitForChunksDownload();
+            var mod=WaterSort.instance;
+            test.waitFor(mc->mod.world!=null && mc.gui.screen()==null);
+            var p=test.computeOnClient(mc->mc.player.blockPosition().east(2));
+            var splitChest=p.west(2).south(3);
+            game.getServer().runOnServer(server->{
+                game.getConnection().getServerPlayer().setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+                var level=server.overworld();
+                level.setBlockAndUpdate(p.above(),Blocks.AIR.defaultBlockState());
+                level.setBlockAndUpdate(p,Blocks.CHEST.defaultBlockState());
+                level.setBlockAndUpdate(p.south(2),Blocks.STONE.defaultBlockState());
+                var chest=(Container)level.getBlockEntity(p);
+                chest.setItem(26,new ItemStack(Items.SHEARS));
+                chest.setItem(25,new ItemStack(Items.BARRIER,1));
+                var doublePos=p.west(4);
+                level.setBlockAndUpdate(doublePos,Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE,ChestType.LEFT));
+                level.setBlockAndUpdate(doublePos.east(),Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE,ChestType.RIGHT));
+                ((Container)level.getBlockEntity(doublePos)).setItem(26,new ItemStack(Items.BARRIER,55));
+                level.setBlockAndUpdate(p.north(2),Blocks.CHEST.defaultBlockState());
+                level.setBlockAndUpdate(splitChest,Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE,ChestType.LEFT));
+                level.setBlockAndUpdate(splitChest.east(),Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE,ChestType.RIGHT));
+                // Two rows at different heights. The first selected coordinate is index zero.
+                var first=p.east(4).south(6);
+                var seats=first.west().south(2);
+                level.setBlockAndUpdate(seats.south(),Blocks.CALCITE.defaultBlockState());
+                for (int i=0;i<16;i++) {
+                    var support=seats.north(i);
+                    level.setBlockAndUpdate(support,Blocks.CALCITE.defaultBlockState());
+                    var seat=new Cushion(EntityTypes.CUSHION,level);
+                    seat.snapTo(Vec3.atBottomCenterOf(support.above()),0,0);
+                    seat.setColor(DyeColor.values()[i]);
+                    if (!level.addFreshEntity(seat)) throw new AssertionError("Cushion spawn failed");
+                }
+                var corals=first.east(3);
+                var roots=first.east(5);
+                for (int i=0;i<5;i++) {
+                    level.setBlockAndUpdate(roots.north(i),Blocks.MANGROVE_ROOTS.defaultBlockState()
+                            .setValue(BlockStateProperties.WATERLOGGED,true));
+                    level.setBlockAndUpdate(roots.north(i).above(),(i%2==0 ? Blocks.FIRE_CORAL_FAN : Blocks.TUBE_CORAL)
+                            .defaultBlockState().setValue(BlockStateProperties.WATERLOGGED,false));
+                }
+                level.setBlockAndUpdate(roots.north(5),Blocks.MANGROVE_ROOTS.defaultBlockState());
+                var wet=Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT,true)
+                        .setValue(LeavesBlock.WATERLOGGED,true);
+                for (int i=0;i<6;i++) level.setBlockAndUpdate(corals.north(i),wet);
+                level.setBlockAndUpdate(corals.north(6),wet.setValue(LeavesBlock.WATERLOGGED,false));
+                var displays=java.util.List.of(Blocks.TUBE_CORAL,Blocks.BRAIN_CORAL_FAN,Blocks.BRAIN_CORAL_FAN,
+                        Blocks.HORN_CORAL,Blocks.DEAD_FIRE_CORAL);
+                for (int i=0;i<displays.size();i++)
+                    level.setBlockAndUpdate(corals.north(i).above(),displays.get(i).defaultBlockState()
+                            .setValue(BlockStateProperties.WATERLOGGED,false));
+                level.setBlockAndUpdate(first.south(),Blocks.QUARTZ_BLOCK.defaultBlockState());
+                for (int i=0;i<12;i++) {
+                    var cell=first.north(i);
+                    var block=switch (i) {
+                        case 0 -> Blocks.OAK_PLANKS;
+                        case 1,2,3,6 -> Blocks.GLASS;
+                        case 9 -> Blocks.QUARTZ_BLOCK;
+                        case 10 -> Blocks.OAK_FENCE;
+                        case 11 -> Blocks.BIRCH_FENCE;
+                        default -> i%2==0 ? Blocks.GOLD_BLOCK : Blocks.IRON_BLOCK;
+                    };
+                    level.setBlockAndUpdate(cell,block.defaultBlockState());
+                    level.setBlockAndUpdate(cell.above(2),Blocks.STONE.defaultBlockState());
+                    var pot=i==5 ? Blocks.FLOWER_POT : i%2==0 ? Blocks.POTTED_POPPY : Blocks.POTTED_OAK_SAPLING;
+                    level.setBlockAndUpdate(cell.above(3),pot.defaultBlockState());
+                }
+                int offset=0;
+                for (Direction face:java.util.List.of(Direction.UP,Direction.DOWN,Direction.EAST)) {
+                    var support=p.above(3).south(offset++);
+                    level.setBlockAndUpdate(support,Blocks.GLASS.defaultBlockState());
+                    var frame=new ItemFrame(level,support.relative(face),face);
+                    frame.setItem(new ItemStack(Items.ENDER_PEARL));
+                    level.addFreshEntity(frame);
+                }
+            });
+            test.waitFor(mc->mc.player.hasInfiniteMaterials() && mc.level.getBlockState(p).getBlock()==Blocks.CHEST
+                    && mc.level.getBlockState(p.south(2)).getBlock()==Blocks.STONE);
+            test.waitTicks(10);
+            test.runOnClient(mc->{
+                if (!mc.player.hasInfiniteMaterials()) throw new AssertionError("Expected creative world");
+                var first=p.east(4).south(6);
+                var seats=first.west().south(2);
+                var seatRow=new Lane(false,4,new Line(WorldIO.point(seats),WorldIO.point(seats.north(15))));
+                mod.world.scan(seatRow,true);
+                Model seatPreview=new Model();
+                seatPreview.lanes.put("L4",seatRow);
+                var entries=seatPreview.entries();
+                if (entries.size()!=16 || mod.world.stack(mod.world.read(WorldIO.point(seats.south()))).getItem()!=Items.CALCITE)
+                    throw new AssertionError("Cushion row mapping "+seatRow.raw);
+                for (int i=0;i<16;i++) {
+                    var e=entries.get(i);
+                    if (e.sample().issue()!=null || mod.world.stack(e.sample()).getItem()!=Items.CUSHION.pick(DyeColor.values()[i])
+                            || e.group()!=i/10+1 || e.slot()!=i%10+1)
+                        throw new AssertionError("Cushion color/slot "+i+" "+e);
+                }
+                var roots=first.east(5);
+                for (int i=0;i<6;i++) {
+                    var got=mod.world.read(WorldIO.point(roots.north(i)));
+                    if (mod.world.stack(got).getItem()!=(i==5 ? Items.MANGROVE_ROOTS : i%2==0 ? Items.FIRE_CORAL_FAN : Items.TUBE_CORAL))
+                        throw new AssertionError("Root slot "+i+" "+got);
+                }
+                Lane check=new Lane(false,5,new Line(WorldIO.point(first),WorldIO.point(first.north(11))));
+                mod.world.scan(check,true);
+                Model preview=new Model();
+                preview.lanes.put("L5",check);
+                var visible=preview.entries();
+                if (!visible.stream().map(Entry::index).toList().equals(java.util.List.of(0,4,5,6,7,8,9,10,11))
+                        || mod.world.stack(visible.getFirst().sample()).getItem()!=Items.OAK_PLANKS
+                        || mod.world.stack(check.raw.get(9)).getItem()!=Items.QUARTZ_BLOCK
+                        || mod.world.stack(check.raw.get(10)).getItem()!=Items.OAK_FENCE
+                        || visible.getLast().group()!=2 || visible.getLast().slot()!=2)
+                    throw new AssertionError("Coordinate ordering or placeholder error: "+visible);
+                Lane pots=new Lane(true,5,new Line(WorldIO.point(first.above(3)),WorldIO.point(first.above(3).north(11))));
+                mod.world.scan(pots,true);
+                if (mod.world.stack(pots.raw.getFirst()).getItem()!=Items.POPPY
+                        || mod.world.stack(pots.raw.get(5)).getItem()!=Items.FLOWER_POT
+                        || mod.world.stack(pots.raw.getLast()).getItem()!=Items.OAK_SAPLING)
+                    throw new AssertionError("Potted plant scan failed");
+                var base=first.east(3);
+                var reef=new Lane(false,3,new Line(WorldIO.point(base),WorldIO.point(base.north(6))));
+                mod.world.scan(reef,true);
+                var reefView=new Model();
+                reefView.lanes.put("L3",reef);
+                if (reefView.entries().size()!=7 || mod.world.stack(reef.raw.get(0)).getItem()!=Items.TUBE_CORAL
+                        || mod.world.stack(reef.raw.get(1)).getItem()!=Items.BRAIN_CORAL_FAN
+                        || mod.world.stack(reef.raw.get(2)).getItem()!=Items.BRAIN_CORAL_FAN
+                        || mod.world.stack(reef.raw.get(3)).getItem()!=Items.HORN_CORAL
+                        || reef.raw.get(4).issue()==null || reef.raw.get(5).issue()==null
+                        || mod.world.stack(reef.raw.get(6)).getItem()!=Items.OAK_LEAVES)
+                    throw new AssertionError("Waterlogged leaf scan failed "+reef.raw);
+                Point target=WorldIO.point(p.south(2));
+                Lane lane=new Lane(false,1,new Line(target,target));
+                mod.model().lanes.put("L1",lane);
+                mod.model().lanes.put("R1",new Lane(true,1,new Line(WorldIO.point(p.above(3)),WorldIO.point(p.above(3).south(2)))));
+                mod.scan(true);
+                Entry e=mod.model().entries().getFirst();
+                mod.startOrder(sequence(5,10));
+                mod.bindOrdered(WorldIO.point(p));
+                if (mod.cursor!=1 || mod.part!=1) throw new AssertionError("Second lane chest missing");
+                mod.bindOrdered(WorldIO.point(splitChest));
+                if (mod.cursor!=2 || mod.limit!=16) throw new AssertionError("Expected lane 1 (16)");
+                try {
+                    mod.bindOrdered(WorldIO.point(splitChest.east()));
+                    throw new AssertionError("Accepted other half of same chest");
+                } catch (IllegalArgumentException expected) {
+                    if (mod.cursor!=2) throw new AssertionError("Duplicate advanced the sequence");
+                }
+                mod.cancel();
+                mod.startOrder(sequence(5,10));
+                if (mod.cursor!=2 || mod.limit!=16) throw new AssertionError("Resume lost place");
+                mod.cancel();
+                mod.model().boxes.put(e.key(Kind.SLOT),mod.world.chest(WorldIO.point(p.north(2))));
+                mod.model().boxes.put(e.key(Kind.GROUP),mod.world.chest(WorldIO.point(p.west(4))));
+            });
+            test.getInput().pressKey(mod.open);
+            test.waitForScreen(Panel.class);
+            test.takeScreenshot("items");
+            test.runOnClient(mc->{
+                var base=p.east(7).south(6);
+                var lane=new Lane(false,3,new Line(WorldIO.point(base),WorldIO.point(base.north(6))));
+                mod.model().lanes.put("L3",lane);
+                mod.world.scan(lane,true);
+                mod.page=1;
+                mc.gui.setScreen(new Panel(mod));
+            });
+            test.takeScreenshot("coral");
+            test.runOnClient(mc->{
+                var seats=p.east(3).south(8);
+                Lane row=new Lane(false,4,new Line(WorldIO.point(seats),WorldIO.point(seats.north(15))));
+                mod.model().lanes.put("L4",row);
+                mod.world.scan(row,true);
+                mod.page=2;
+                mc.gui.setScreen(new Panel(mod));
+            });
+            test.takeScreenshot("cushions");
+            test.runOnClient(mc->{mod.tab=2;mod.limit=64;mod.part=1;mc.gui.setScreen(new Panel(mod));});
+            test.takeScreenshot("boxes");
+            test.runOnClient(mc->{mod.tab=3;mc.gui.setScreen(new Panel(mod));});
+            test.takeScreenshot("settings");
+            test.runOnClient(mc->{mod.tab=4;mc.gui.setScreen(new Panel(mod));});
+            test.takeScreenshot("bindings");
+            test.runOnClient(mc->{mod.tab=5;mc.gui.setScreen(new Panel(mod));});
+            test.takeScreenshot("direction");
+            test.runOnClient(mc->{mod.tab=6;mod.limit=16;mc.gui.setScreen(new Panel(mod));});
+            test.takeScreenshot("threshold");
+            test.runOnClient(mc->{mod.tab=2;mod.limit=64;var panel=new Panel(mod);panel.parts=true;mc.gui.setScreen(panel);});
+            test.takeScreenshot("parts");
+            test.runOnClient(mc->{
+                mc.gui.setScreen(null);
+                mod.begin(mod.model().entries().getFirst());
+                mod.auto=true;
+            });
+            test.getInput().lookAt(p);
+            test.waitTicks(4);
+            test.takeScreenshot("targets");
+            open(test,splitChest);
+            test.runOnClient(mc->{
+                if (mod.deposit.finished || mod.deposit.confirm.active || mod.deposit.withdraw.active ||
+                        mod.mask(mod.active)!=0 || mod.deposit.existing()!=0)
+                    throw new AssertionError("Unchecked pair mutated");
+            });
+            test.takeScreenshot("checkB");
+            close(test);
+            test.runOnClient(mc->{
+                mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(p),Direction.WEST,p,false));
+            });
+            test.waitFor(mc->mod.deposit!=null && mod.deposit.finished);
+            test.takeScreenshot("deposit");
+            test.runOnClient(mc->{
+                if (!mod.deposit.withdraw.active) throw new AssertionError(mod.message);
+                mod.deposit.withdraw.onPress(null);
+            });
+            test.waitTicks(15);
+            game.getConnection().waitForServerboundPackets();
+            game.getServer().runOnServer(server->{
+                var chest=(Container)server.overworld().getBlockEntity(p);
+                if (chest.getItem(0).getItem()!=Items.STONE || chest.getItem(0).getCount()!=3 ||
+                        chest.getItem(25).getCount()!=62 || !chest.getItem(26).isEmpty())
+                    throw new AssertionError("Wrong server counts "+chest.getItem(0)+" "+chest.getItem(25)+" "+chest.getItem(26));
+            });
+            test.runOnClient(mc->mc.player.closeContainer());
+            test.waitTicks(3);
+            test.runOnClient(mc->{
+                mod.auto=false;
+                BlockPos at=p.west(3);
+                mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(at),Direction.EAST,at,false));
+            });
+            test.waitFor(mc->mod.deposit!=null && mod.deposit.canConfirm);
+            test.takeScreenshot("double");
+            test.runOnClient(mc->{
+                if (mod.deposit.size!=54) throw new AssertionError("Not 54 slots");
+                mod.deposit.withdraw.onPress(null);
+                mod.deposit.confirm.onPress(null);
+            });
+            test.waitFor(mc->mod.deposit!=null && mod.deposit.finished);
+            test.waitTicks(3);
+            test.runOnClient(mc->mc.player.closeContainer());
+            test.waitTicks(3);
+            test.runOnClient(mc->{
+                mod.auto=true;
+                BlockPos at=p.north(2);
+                mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(at),Direction.WEST,at,false));
+            });
+            test.waitFor(mc->mod.active==null);
+            test.runOnClient(mc->{
+                if (mod.mask(mod.model().entries().getFirst())!=7) throw new AssertionError(mod.message);
+                mc.player.closeContainer();
+            });
+            game.getConnection().waitForServerboundPackets();
+            game.getServer().runOnServer(server->{
+                var level=server.overworld();
+                var a=(Container)level.getBlockEntity(p.west(4));
+                var b=(Container)level.getBlockEntity(p.west(3));
+                var c=(Container)level.getBlockEntity(p.north(2));
+                if (a.getItem(26).getCount()!=52 || a.getItem(0).getCount()+b.getItem(0).getCount()!=3 ||
+                        c.getItem(0).getCount()!=3) throw new AssertionError("Wrong double/third box totals");
+            });
+            test.runOnClient(mc->{
+                Lane frames=mod.model().lanes.get("R1");
+                for (Sample sample:frames.raw)
+                    if (sample.limit()!=16 || mod.world.stack(sample).getItem()!=Items.ENDER_PEARL)
+                        throw new AssertionError("Frame missing "+sample);
+                Box box=mod.world.chest(WorldIO.point(p.west(4)));
+                if (box.slots()!=54 || !box.equals(mod.world.chest(WorldIO.point(p.west(3)))))
+                    throw new AssertionError("Double chest "+box);
+            });
+            test.waitTicks(4);
+            test.runOnClient(mc->{
+                var first=mod.model().entries().getFirst();
+                var late=new Entry(new Lane(false,1,new Line(new Point(0,0,0),new Point(99,0,0))),50,first.sample());
+                mod.model().boxes.put(late.key(Kind.GROUP),mod.model().boxes.remove(first.key(Kind.GROUP)));
+                mod.begin(late);
+                mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(p),Direction.WEST,p,false));
+            });
+            test.waitForScreen(net.minecraft.client.gui.screens.inventory.ContainerScreen.class);
+            test.waitTicks(6);
+            test.runOnClient(mc->{
+                if (mod.deposit==null || mod.deposit.finished || mod.mask(mod.active)!=0) throw new AssertionError("Skipped checking B");
+                mc.player.closeContainer();
+            });
+            test.waitTicks(3);
+            test.runOnClient(mc->{
+                var at=splitChest.east();
+                mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(at),Direction.NORTH,at,false));
+            });
+            test.waitFor(mc->mod.deposit!=null && mod.deposit.finished);
+            test.runOnClient(mc->{
+                if (mod.mask(mod.active)!=1 || mod.deposit.size!=54) throw new AssertionError("Wrong split progress");
+                mc.player.closeContainer();
+            });
+            game.getConnection().waitForServerboundPackets();
+            game.getServer().runOnServer(server->{
+                var level=server.overworld();
+                var old=(Container)level.getBlockEntity(p);
+                var a=(Container)level.getBlockEntity(splitChest);
+                var b=(Container)level.getBlockEntity(splitChest.east());
+                if (old.getItem(0).getCount()!=3 || a.getItem(0).getCount()+b.getItem(0).getCount()!=0)
+                    throw new AssertionError("Duplicated existing stack on item 51");
+                for (int i=0;i<old.getContainerSize();i++) old.setItem(i,new ItemStack(Items.DIRT));
+            });
+            test.waitTicks(3);
+            test.runOnClient(mc->mod.begin(mod.active));
+            open(test,p);
+            close(test);
+            open(test,splitChest.east());
+            test.waitFor(mc->mod.deposit!=null && mod.deposit.finished);
+            test.runOnClient(mc->{
+                if (mod.deposit.existing()!=3 || mod.mask(mod.active)!=1) throw new AssertionError("Did not overflow to B");
+            });
+            close(test);
+            game.getConnection().waitForServerboundPackets();
+            game.getServer().runOnServer(server->{
+                var level=server.overworld();
+                var a=(Container)level.getBlockEntity(p);
+                var b=(Container)level.getBlockEntity(splitChest);
+                var c=(Container)level.getBlockEntity(splitChest.east());
+                if (a.getItem(0).getItem()!=Items.DIRT || b.getItem(0).getCount()+c.getItem(0).getCount()!=3)
+                    throw new AssertionError("Overflow incorrect on server");
+                a.setItem(0,ItemStack.EMPTY);
+            });
+            test.runOnClient(mc->mod.begin(mod.active));
+            open(test,splitChest);
+            close(test);
+            open(test,p);
+            test.runOnClient(mc->{
+                if (mod.deposit.existing()!=0 || mod.mask(mod.active)!=1 || !mod.deposit.finished ||
+                        mod.deposit.withdraw.active) throw new AssertionError("Duplicated B into A or enabled wrong counter");
+            });
+            close(test);
+            game.getServer().runOnServer(server->((Container)server.overworld().getBlockEntity(p)).setItem(0,new ItemStack(Items.STONE,3)));
+            test.runOnClient(mc->mod.begin(mod.active));
+            open(test,p);
+            close(test);
+            test.runOnClient(mc->mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(splitChest),Direction.NORTH,splitChest,false)));
+            test.waitFor(mc->mod.active==null);
+            test.runOnClient(mc->{if (!mod.message.contains("A 箱 3 个，B 箱 3 个")) throw new AssertionError(mod.message);});
+            close(test);
+            test.runOnClient(mc->{
+                mod.model().lanes.keySet().removeIf(k->!k.equals("L1") && !k.equals("R1"));
+                mod.autoFill=true;
+                mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(p),Direction.NORTH,p,false));
+            });
+            test.waitFor(mc->mod.bulk!=null && mod.bulk.issues()>0);
+            close(test);
+            test.runOnClient(mc->mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(splitChest),Direction.NORTH,splitChest,false)));
+            test.waitFor(mc->mod.bulk!=null && mod.bulk.issues()>0);
+            test.takeScreenshot("mismatch");
+            test.runOnClient(mc->{if (mod.bulk.fill.active || mod.bulk.running) throw new AssertionError("Duplicate accepted");});
+            close(test);
+            test.runOnClient(mc->{
+                mod.cancel();
+                mod.model().boxes.clear();
+                var addr=new Address(Kind.GROUP,1,16,false);
+                mod.model().bind(java.util.Map.of(addr.key(true),mod.world.chest(WorldIO.point(p.west(3)))));
+                mod.autoFill=true;
+            });
+            game.getServer().runOnServer(server->{
+                var level=server.overworld();
+                ((Container)level.getBlockEntity(p.west(3))).clearContent();
+                var c=(Container)level.getBlockEntity(p.west(4));
+                c.clearContent();
+                c.setItem(2,new ItemStack(Items.BARRIER,55));
+            });
+            test.waitTicks(5);
+            test.runOnClient(mc->mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(p.west(3)),Direction.NORTH,p.west(3),false)));
+            test.waitTicks(55);
+            test.runOnClient(mc->{if (mod.bulk==null || !mod.bulk.finished || mod.bulk.halted)
+                throw new AssertionError(mod.bulk==null?"No bulk":mod.bulk.status+" issues "+mod.bulk.plan);});
+            test.takeScreenshot("filled");
+            game.getConnection().waitForServerboundPackets();
+            game.getServer().runOnServer(server->{
+                int total=0,pearls=0,tools=0,barriers=0;
+                for (int z=3;z<=4;z++) {
+                    var c=(Container)server.overworld().getBlockEntity(p.west(z));
+                    for (int i=0;i<27;i++) {
+                        var s=c.getItem(i);
+                        total+=Slots.value(s);
+                        if (s.getItem()==Items.ENDER_PEARL) pearls+=s.getCount();
+                        if (s.getItem()==Items.SHEARS) tools+=s.getCount();
+                        if (s.getItem()==Items.BARRIER) barriers+=s.getCount();
+                    }
+                }
+                if (total!=247 || pearls!=3 || tools!=3 || barriers!=43) throw new AssertionError("Wrong fill "+total);
+            });
+            close(test);
+            game.getServer().runOnServer(server->{
+                var level=server.overworld();
+                for (BlockPos at:java.util.List.of(p.west(3),p.west(4),splitChest,splitChest.east()))
+                    ((Container)level.getBlockEntity(at)).clearContent();
+            });
+            test.runOnClient(mc->{
+                mod.cancel();
+                var start=new Point(100,1,1);
+                var lane=new Lane(false,1,new Line(start,new Point(159,1,1)));
+                var ops=mc.level.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+                int i=0;
+                for (Item type:net.minecraft.core.registries.BuiltInRegistries.ITEM) {
+                    var stack=new ItemStack(type);
+                    if (stack.isEmpty() || stack.getMaxStackSize()!=64 || type==Items.BARRIER
+                            || !(type instanceof BlockItem)) continue;
+                    var encoded=ItemStack.CODEC.encodeStart(ops,stack).getOrThrow();
+                    lane.raw.set(i++,new Sample(null,encoded,64,null));
+                    if (i==60) break;
+                }
+                mod.model().lanes.put("L1",lane);
+                mod.model().boxes.clear();
+                mod.model().bind(java.util.Map.of(new Address(Kind.LANE,1,64,false).key(false),mod.world.chest(WorldIO.point(p.west(3))),
+                        new Address(Kind.LANE,1,64,true).key(false),mod.world.chest(WorldIO.point(splitChest))));
+                mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                        new BlockHitResult(Vec3.atCenterOf(splitChest),Direction.NORTH,splitChest,false));
+            });
+            test.waitFor(mc->mod.bulk!=null && mod.bulk.issues()>0);
+            close(test);
+            test.runOnClient(mc->mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(p.west(3)),Direction.NORTH,p.west(3),false)));
+            test.waitFor(mc->mod.bulk!=null && mod.bulk.fill.active);
+            test.takeScreenshot("plan");
+            test.runOnClient(mc->mod.bulk.fill.onPress(null));
+            test.waitTicks(140);
+            test.runOnClient(mc->{if (!mod.bulk.finished || mod.bulk.halted) throw new AssertionError(mod.bulk.status);});
+            test.takeScreenshot("fullA");
+            close(test);
+            test.runOnClient(mc->{
+                mod.autoFill=true;
+                mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                        new BlockHitResult(Vec3.atCenterOf(splitChest),Direction.NORTH,splitChest,false));
+            });
+            test.waitTicks(52);
+            test.runOnClient(mc->{if (!mod.bulk.finished || mod.bulk.halted) throw new AssertionError(mod.bulk.status);});
+            game.getConnection().waitForServerboundPackets();
+            game.getServer().runOnServer(server->{
+                var seen=new java.util.HashSet<Item>();
+                for (BlockPos at:java.util.List.of(p.west(4),splitChest)) {
+                    int total=0;
+                    for (BlockPos half:java.util.List.of(at,at.east())) {
+                        var c=(Container)server.overworld().getBlockEntity(half);
+                        for (int i=0;i<27;i++) {
+                            ItemStack stack=c.getItem(i);
+                            total+=Slots.value(stack);
+                            if (!stack.isEmpty() && stack.getItem()!=Items.SHEARS && stack.getItem()!=Items.BARRIER
+                                    && (stack.getCount()!=3 || !seen.add(stack.getItem()))) throw new AssertionError("Duplicate "+stack);
+                        }
+                    }
+                    if (total!=247 || seen.size()!=(at.equals(splitChest)?60:52)) throw new AssertionError("Pair "+total+" "+seen.size());
+                }
+            });
+            close(test);
+            game.getServer().runOnServer(server->{
+                var level=server.overworld();
+                for (BlockPos at:java.util.List.of(p.west(3),p.west(4)))
+                    ((Container)level.getBlockEntity(at)).clearContent();
+            });
+            test.runOnClient(mc->{
+                mod.cancel();
+                var data=mod.model();
+                data.boxes.clear();
+                data.lanes.clear();
+                data.reverseNumbers=true;
+                data.reverseOrder.add(Kind.LANE);
+                data.raise16=true;
+                data.expected16=247;
+                data.bind(java.util.Map.of(new Address(Kind.GROUP,1,16,false).key(false),mod.world.chest(WorldIO.point(p.west(3)))));
+                var ops=mc.level.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+                var types=net.minecraft.core.registries.BuiltInRegistries.ITEM.stream()
+                        .filter(t->new ItemStack(t).getMaxStackSize()==16).limit(26).toList();
+                for (int i=0;i<3;i++) {
+                    var lane=new Lane(false,i+1,new Line(new Point(1,1,i),new Point(100,1,i)));
+                    var gap=new Sample("same",null,64,null);
+                    java.util.Collections.fill(lane.raw,gap);
+                    for (int j=0;j<10 && i*10+j<26;j++) {
+                        var stack=new ItemStack(types.get(i*10+j));
+                        lane.raw.set(99-j,new Sample(null,ItemStack.CODEC.encodeStart(ops,stack).getOrThrow(),16,null));
+                    }
+                    data.lanes.put("L"+(i+1),lane);
+                }
+                mod.autoFill=true;
+                mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                        new BlockHitResult(Vec3.atCenterOf(p.west(3)),Direction.NORTH,p.west(3),false));
+            });
+            test.waitTicks(92);
+            test.runOnClient(mc->{if (mod.bulk==null || !mod.bulk.finished || mod.bulk.halted || mod.bulk.plan.goal!=494)
+                throw new AssertionError("16 group did not fill");});
+            test.takeScreenshot("level3");
+            game.getConnection().waitForServerboundPackets();
+            game.getServer().runOnServer(server->{
+                var level=server.overworld();
+                var chest=new CompoundContainer((Container)level.getBlockEntity(p.west(3)),(Container)level.getBlockEntity(p.west(4)));
+                int total=0,n=0,loose=-1;
+                for (int i=0;i<54;i++) {
+                    var stack=chest.getItem(i);
+                    total+=Slots.value(stack);
+                    if (stack.getMaxStackSize()==16 && stack.getCount()==3) n++;
+                    if (stack.getItem()==Items.BARRIER && stack.getCount()==54) loose=i;
+                }
+                if (total!=494 || loose<0 || n!=26 || net.minecraft.world.inventory.AbstractContainerMenu.getRedstoneSignalFromContainer(chest)!=3)
+                    throw new AssertionError("Wrong level 3 "+total+" "+n+" "+loose);
+                chest.removeItem(loose,1);
+                if (net.minecraft.world.inventory.AbstractContainerMenu.getRedstoneSignalFromContainer(chest)!=2)
+                    throw new AssertionError("Signal did not drop");
+            });
+            close(test);
+        }
+    }
+}
+

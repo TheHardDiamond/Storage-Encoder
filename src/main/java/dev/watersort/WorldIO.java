@@ -1,0 +1,173 @@
+package dev.watersort;
+
+import com.google.gson.*;
+import com.mojang.serialization.JsonOps;
+import java.io.IOException;
+import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.decoration.Cushion;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.CoralBlock;
+import net.minecraft.world.level.block.CoralFanBlock;
+import net.minecraft.world.level.block.CoralPlantBlock;
+import net.minecraft.world.level.block.CoralWallFanBlock;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.MangroveRootsBlock;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.*;
+import static dev.watersort.Model.*;
+
+final class WorldIO {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    final Minecraft mc;
+    final ClientLevel level;
+    final Path file;
+    final Model model;
+    final Map<Sample,ItemStack> decoded = new IdentityHashMap<>();
+
+    WorldIO(Minecraft mc) throws IOException {
+        this.mc=mc;
+        level=mc.level;
+        String world;
+        if (mc.getSingleplayerServer()!=null)
+            world="save/"+mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+        else if (mc.getCurrentServer()!=null) world="server/"+mc.getCurrentServer().ip;
+        else world="connection/"+mc.getConnection().getConnection().getRemoteAddress();
+        String key=world+"/"+level.dimension().identifier();
+        file=FabricLoader.getInstance().getConfigDir().resolve("watersort")
+                .resolve(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8))+".json");
+        model=Files.exists(file) ? GSON.fromJson(Files.readString(file),Model.class) : new Model();
+        if (model==null || model.count16<1 || model.count16>16 || model.count64<1 || model.count64>64)
+            throw new IOException("分箱数量无效");
+        for (Lane l:model.lanes.values()) {
+            if (l.raw.size()!=l.line.size() || l.number<1) throw new IOException("水道配置无效");
+        }
+        model.bindCheck();
+    }
+
+    void save() throws IOException {
+        Files.createDirectories(file.getParent());
+        Path tmp=file.resolveSibling(file.getFileName()+".tmp");
+        Files.writeString(tmp,GSON.toJson(model));
+        try {
+            Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    static BlockPos pos(Point p) { return new BlockPos(p.x(),p.y(),p.z()); }
+    static Point point(BlockPos p) { return new Point(p.getX(),p.getY(),p.getZ()); }
+    static BlockPos anchor(ItemFrame f) { return f.getPos().relative(f.getDirection().getOpposite()); }
+    static BlockPos anchor(Cushion c) {
+        // The entity is centred horizontally and its Y is the top face of the support.
+        return BlockPos.containing(c.getX(),c.getY()-1.0e-5,c.getZ());
+    }
+    Point aim() {
+        if (mc.hitResult instanceof EntityHitResult e && e.getEntity() instanceof Cushion cushion)
+            return point(anchor(cushion));
+        if (mc.hitResult instanceof EntityHitResult e && e.getEntity() instanceof ItemFrame frame)
+            return point(anchor(frame));
+        if (mc.hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK)
+            return point(hit.getBlockPos());
+        throw new IllegalArgumentException("请先用准星对准方块或展示框");
+    }
+
+    Box chest(Point p) {
+        BlockPos at=pos(p);
+        if (!level.isLoaded(at)) throw new IllegalArgumentException("箱子未加载 "+p);
+        var state=level.getBlockState(at);
+        if (!(state.getBlock() instanceof ChestBlock)) throw new IllegalArgumentException("此处不是箱子 "+p);
+        ChestType type=state.getValue(ChestBlock.TYPE);
+        if (type==ChestType.SINGLE) return new Box(p,null);
+        BlockPos other=at.relative(ChestBlock.getConnectedDirection(state));
+        if (!level.isLoaded(other)) throw new IllegalArgumentException("大箱子另一半未加载");
+        var mate=level.getBlockState(other);
+        if (mate.getBlock()!=state.getBlock() || mate.getValue(ChestBlock.TYPE)!=type.getOpposite()
+                || !other.relative(ChestBlock.getConnectedDirection(mate)).equals(at))
+            throw new IllegalArgumentException("大箱子结构异常 "+p);
+        return type==ChestType.LEFT ? new Box(p,point(other)) : new Box(point(other),p);
+    }
+
+    ItemStack stack(Sample sample) {
+        if (sample.item()==null) return ItemStack.EMPTY;
+        return decoded.computeIfAbsent(sample,s -> ItemStack.CODEC.parse(
+                level.registryAccess().createSerializationContext(JsonOps.INSTANCE),s.item())
+                .result().orElse(ItemStack.EMPTY));
+    }
+
+    Sample read(Point p) {
+        BlockPos at=pos(p);
+        var state=level.getBlockState(at);
+        List<ItemFrame> frames=level.getEntitiesOfClass(ItemFrame.class,new AABB(at).inflate(1),
+                f -> f.isAlive() && (anchor(f).equals(at) || state.isAir() && f.getPos().equals(at)));
+        if (frames.size()>1) return new Sample(null,null,0,"多个展示框");
+        List<Cushion> cushions=level.getEntitiesOfClass(Cushion.class,new AABB(at).expandTowards(0,1,0),
+                c -> c.isAlive() && anchor(c).equals(at));
+        if (cushions.size()>1 || !cushions.isEmpty() && !frames.isEmpty())
+            return new Sample(null,null,0,"同格多个展品");
+        String block=null;
+        ItemStack stack;
+        if (!cushions.isEmpty()) {
+            stack=cushions.getFirst().getPickResult();
+            if (stack==null || stack.isEmpty()) return new Sample(null,null,0,"坐垫无法选取");
+        } else if ((state.getBlock() instanceof LeavesBlock || state.getBlock() instanceof MangroveRootsBlock)
+                && state.getValue(BlockStateProperties.WATERLOGGED)) {
+            // Keep the row's original coordinate, but pick the exhibit one block above.
+            // Never collapse adjacent coral exhibits into a run of placeholders.
+            BlockPos above=at.above();
+            var display=level.getBlockState(above);
+            var plant=display.getBlock();
+            if (!(plant instanceof CoralPlantBlock || plant instanceof CoralFanBlock
+                    || plant instanceof CoralWallFanBlock || plant instanceof CoralBlock))
+                return new Sample(null,null,0,"上方缺活珊瑚");
+            stack=display.getCloneItemStack(level,above,false);
+            if (stack.isEmpty()) stack=new ItemStack(plant);
+            if (stack.isEmpty()) return new Sample(null,null,0,"珊瑚无法选取");
+        } else if (frames.size()==1) {
+            stack=frames.getFirst().getItem();
+            if (stack.isEmpty()) return new Sample(null,null,0,"空展示框");
+        } else {
+            if (state.isAir()) return new Sample(null,null,0,"空气 / 缺失");
+            block=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+            stack=state.getCloneItemStack(level,at,false);
+            if (stack.isEmpty()) stack=new ItemStack(state.getBlock());
+            if (stack.isEmpty()) return new Sample(block,null,0,"无物品形式");
+        }
+        int limit=stack.getMaxStackSize();
+        var ops=level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+        JsonElement data=ItemStack.CODEC.encodeStart(ops,stack.copyWithCount(1)).result().orElse(null);
+        return new Sample(block,data,limit,data==null ? "组件无法保存" :
+                limit==64 || limit==16 ? null : "不支持堆叠 "+limit);
+    }
+
+    // Accumulate only nearby cells. Long rows can cross entity tracking or chunk boundaries.
+    int scan(Lane lane, boolean refresh) {
+        int changed=0;
+        for (int i=0;i<lane.raw.size();i++) {
+            if (!refresh && lane.raw.get(i)!=null) continue;
+            Point p=lane.line.at(i);
+            BlockPos at=pos(p);
+            if (mc.player.distanceToSqr(Vec3.atCenterOf(at))>32*32 ||
+                    !level.isLoaded(at.offset(-1,0,-1)) || !level.isLoaded(at.offset(1,0,1)) ||
+                    !level.isLoaded(at.offset(1,0,-1)) || !level.isLoaded(at.offset(-1,0,1))) continue;
+            Sample next=read(p);
+            if (!next.equals(lane.raw.get(i))) {
+                decoded.remove(lane.raw.set(i,next));
+                changed++;
+            }
+        }
+        if (changed>0) model.progress.keySet().removeIf(k->k.startsWith(laneKey(lane.right,lane.number)+"/"));
+        return changed;
+    }
+}

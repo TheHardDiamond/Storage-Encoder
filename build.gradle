@@ -1,0 +1,52 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.17.21'
+}
+
+version = '1.2.0'
+group = 'dev.watersort'
+
+repositories { mavenCentral() }
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.19.5'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.161.0+26.3'
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.register('checkLogic', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.watersort.LogicTest'
+}
+test {
+    dependsOn checkLogic
+    // LogicTest is a standalone Java test runner using the actual Minecraft registries.
+    failOnNoDiscoveredTests = false
+}
+
+processResources.inputs.property('smoke',project.hasProperty('smoke'))
+if (project.hasProperty('smoke')) {
+    sourceSets.main.java.srcDir 'src/smoke/java'
+    processResources {
+        filesMatching('fabric.mod.json') {
+            filter { line -> line.replace('"entrypoints": {', '"entrypoints": { "fabric-client-gametest": ["dev.watersort.Smoke"],') }
+        }
+    }
+    loom.runs.client {
+        vmArg '-Dfabric.client.gametest'
+        runDir 'build/gametest'
+    }
+    tasks.named('runClient') {
+        if (project.hasProperty('assetsPath')) {
+            doFirst {
+                def config = file('.gradle/loom-cache/launch.cfg')
+                config.text = config.text.replace('26.3-34','34')
+                config.text = config.text.replaceAll(/(?m)^(\s*)[^\r\n]*[\\\/]fabric-loom[\\\/]assets\s*$/, '$1' + project.assetsPath)
+            }
+        }
+    }
+}
