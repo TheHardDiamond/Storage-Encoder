@@ -21,7 +21,7 @@ final class Panel extends Screen {
     static final int TEXT=0xffeef3f8, ACCENT=0xff7be6ca, MUTED=0xffb5c4d1, GOLD=0xffffcf84;
 
     Panel(WaterSort mod) {
-        super(Component.literal("水道分箱"));
+        super(Component.literal("仓储编码"));
         this.mod=mod;
         data=mod.model();
         Point p=null;
@@ -35,11 +35,11 @@ final class Panel extends Screen {
         h=Math.min(height-12,324);
         left=(width-w)/2;
         top=(height-h)/2;
-        label("水道分箱   /   "+data.lanes.size()+" 道   "+data.boxes.size()+" 箱",2,6,ACCENT);
+        label("仓储编码   /   "+data.lanes.size()+" 道   "+data.boxes.size()+" 箱",2,6,ACCENT);
         button(w-159,1,57,data.hidden?"显示辅助":"隐藏辅助",()->{mod.toggleUi(); refresh();});
         button(w-99,1,65,"停止任务",()->{mod.stop("已停止"); refresh();});
         button(w-31,1,30,"关",this::onClose);
-        String[] tabs={"物品","水道","箱位","设置","改绑","方向","阈值"};
+        String[] tabs={"物品","通道","箱位","设置","改绑","方向","阈值","填充物"};
         for (int i=0;i<tabs.length;i++) {
             int n=i;
             button(i*w/tabs.length,24,w/tabs.length-2,tabs[i],()->{mod.tab=n; removing=parts=false; refresh();}).active=i!=mod.tab;
@@ -57,6 +57,7 @@ final class Panel extends Screen {
             case 4 -> editBindings();
             case 5 -> direction();
             case 6 -> thresholds();
+            case 7 -> fillerSettings();
         }
     }
     private void refresh() { rebuildWidgets(); }
@@ -110,7 +111,7 @@ final class Panel extends Screen {
         });
         label(rows.size()+" 项 · "+rows.stream().filter(e->mod.mask(e)==7).count()+" 已完成",152,53,MUTED);
         if (rows.isEmpty()) {
-            label(heldOnly?"未找到手持物品":"暂无物品，请先在水道页标记起点和终点",6,84,TEXT);
+            label(heldOnly?"未找到手持物品":"暂无物品，请先在通道页标记起点和终点",6,84,TEXT);
             label(mod.coverage()+" · 整条扫完才会列出",6,103,MUTED);
         }
         for (int i=0;i<perPage && base+i<rows.size();i++) {
@@ -153,8 +154,8 @@ final class Panel extends Screen {
     }
     private void lanes() {
         sideButton();
-        label("水道",57,55,MUTED);
-        EditBox num=field(88,50,38,mod.number,"水道号");
+        label("通道",57,55,MUTED);
+        EditBox num=field(88,50,38,mod.number,"通道号");
         button(130,49,47,"查看",()->{mod.number=read(num,1,1000);removing=false;refresh();});
         button(181,49,w-181,"连续标起点 / 终点",()->{
             mod.number=read(num,1,1000);
@@ -169,7 +170,7 @@ final class Panel extends Screen {
             mod.cancel();mod.scan(true);refresh();
         });
         button(w/3,111,w/3-2,"走动补扫",()->{
-            if (data.lanes.isEmpty()) throw new IllegalArgumentException("请先定义水道");
+            if (data.lanes.isEmpty()) throw new IllegalArgumentException("请先定义通道");
             mod.cancel();mod.walking=true;onClose();
         });
         button(2*w/3,111,w/3-2,removing?"确定删除":"删除本条",()->{
@@ -178,9 +179,9 @@ final class Panel extends Screen {
             mod.save();removing=false;refresh();
         }).active=lane!=null;
         label(mod.coverage()+"   ·   扫描半径 32 格",2,143,ACCENT);
-        label("连续标记时按 "+mod.mark.getTranslatedKeyMessage().getString()+" 依次记录两端，水道号自动递增",2,160,TEXT);
+        label("连续标记时按 "+mod.mark.getTranslatedKeyMessage().getString()+" 依次记录两端，通道号自动递增",2,160,TEXT);
         label("展示框标背板，坐垫和珊瑚按下方基座编号。",2,177,MUTED);
-        label("长水道请走动补扫。连续占位隐藏，原编号不变。",2,193,MUTED);
+        label("长通道请走动补扫。连续占位隐藏，原编号不变。",2,193,MUTED);
     }
     private void boxes() {
         sideButton();
@@ -225,8 +226,8 @@ final class Panel extends Screen {
         button(118,164,w-118,doubleLane?"按序标记 · 每道 64 两箱":"按序标记 · 每道 64 一箱",()->{
             doubleLane=!doubleLane;refresh();
         });
-        label("水道",1,194,MUTED);
-        EditBox lanes=field(28,190,28,5,"水道数");
+        label("通道",1,194,MUTED);
+        EditBox lanes=field(28,190,28,5,"通道数");
         label("组数",63,194,MUTED);
         EditBox groups=field(91,190,28,10,"组数");
         var found=data.entries().stream().filter(e->e.lane().right==mod.right && e.sample().limit()==16)
@@ -271,7 +272,7 @@ final class Panel extends Screen {
     }
 
     private void direction() {
-        label("编号方向   /   影响所有水道的组号和 In 编号",1,52,ACCENT);
+        label("编号方向   /   影响所有通道的组号和 In 编号",1,52,ACCENT);
         button(0,68,117,data.reverseNumbers?"从终点开始编号":"从起点开始编号",()->{
             mod.cancel();
             data.reverseNumbers=!data.reverseNumbers;
@@ -295,7 +296,7 @@ final class Panel extends Screen {
                 refresh();
             });
         }
-        label("正序按水道号、道内编号排列。倒序反转整份清单。",1,147,TEXT);
+        label("正序按通道号、道内编号排列。倒序反转整份清单。",1,147,TEXT);
         var left=data.entries().stream().filter(e->!e.lane().right && e.sample().limit()==16).map(Entry::group).distinct().toList();
         var right=data.entries().stream().filter(e->e.lane().right && e.sample().limit()==16).map(Entry::group).distinct().toList();
         label("当前 16 堆叠组号    左 "+left+"    右 "+right,1,167,GOLD);
@@ -404,6 +405,64 @@ final class Panel extends Screen {
             label("选两个交换，选到空位可移动。多个按序轮换，末位回到首位。",1,y+42,MUTED);
         }
     }
+    private void fillerSettings() {
+        var defaults=Fillers.defaults();
+        var draft=new ItemStack[]{
+                data.bulkFiller==null?defaults.bulk():mod.world.stack(data.bulkFiller),
+                data.unitFiller==null?defaults.unit():mod.world.stack(data.unitFiller)};
+        EditBox[] fields=new EditBox[2];
+        for (int row=0;row<2;row++) {
+            int r=row,y=48+row*50;
+            label(row==0?"整组":"零头",2,y+5,ACCENT);
+            var input=addRenderableWidget(new EditBox(font,left+2,top+y+21,w-83,18,Component.literal("物品 ID")));
+            fields[r]=input;
+            input.setMaxLength(256);
+            input.setValue(draft[r].isEmpty()?"":Fillers.id(draft[r]));
+            input.setResponder(value->{
+                try { draft[r]=Fillers.byId(value); }
+                catch (IllegalArgumentException invalid) { draft[r]=ItemStack.EMPTY; }
+            });
+            button(w-77,y+20,77,"读取主手",()->{
+                var held=mod.world.mc.player.getMainHandItem();
+                if (held.isEmpty()) throw new IllegalArgumentException("请先将填充物拿在主手");
+                input.setValue(Fillers.id(held));
+                draft[r]=held.copyWithCount(1);
+                mod.message="已读取主手物品及组件，点击保存后生效";
+            });
+            layers.add(g->{
+                ItemStack stack=draft[r];
+                if (stack.isEmpty()) {
+                    g.text(font,"请输入有效物品 ID 或读取主手",34+left,top+y+5,GOLD);
+                    return;
+                }
+                g.item(stack,left+31,top+y);
+                int limit=stack.getMaxStackSize();
+                String name=stack.getHoverName().getString();
+                String note=(r==0?"每组 "+limit+" 个":"上限 "+limit)+(stack.getComponentsPatch().isEmpty()?"":" · 含组件");
+                g.text(font,font.plainSubstrByWidth(name,w-168),left+52,top+y+5,TEXT);
+                g.text(font,note,left+w-111,top+y+5,MUTED);
+            });
+        }
+        button(0,149,94,"保存填充物",()->{
+            var chosen=new Fillers(draft[0],draft[1]);
+            var bulk=mod.world.template(chosen.bulk());
+            var unit=mod.world.template(chosen.unit());
+            mod.cancel();
+            data.bulkFiller=bulk;
+            data.unitFiller=unit;
+            data.progress.clear();
+            mod.message="填充物已保存，已有箱内物品保持原位";
+            mod.save();refresh();
+        });
+        button(99,149,96,"恢复默认",()->{
+            fields[0].setValue(Fillers.id(defaults.bulk()));
+            fields[1].setValue(Fillers.id(defaults.unit()));
+            draft[0]=defaults.bulk();draft[1]=defaults.unit();
+            mod.message="已选剪刀和屏障，点击保存后生效";
+        });
+        label("整组占满一格，零头需能堆叠 64 个。可用同一种物品。",2,177,MUTED);
+        label("输入 ID 使用普通物品。主手读取保留名称和组件。",2,194,MUTED);
+    }
     private void settings() {
         label("堆叠",2,52,MUTED);
         label("每箱",43,52,MUTED);
@@ -469,11 +528,10 @@ final class Panel extends Screen {
         g.fill(left-6,top-4,left+w+6,top+h+4,0xf0131c26);
         g.fill(left-6,top-4,left+w+6,top-2,ACCENT);
         for (var layer:layers) layer.accept(g);
-        String hint=mod.message.isEmpty()?"先定义水道和箱位，再选择物品分箱。":mod.message;
+        String hint=mod.message.isEmpty()?"先定义通道和箱位，再选择物品分箱。":mod.message;
         if (mod.tab==4 && selected.isEmpty() && !data.hidden && !mod.message.contains("失败"))
             hint="蓝色已绑定，灰色为空。点两个编号即可交换或移动。";
         g.text(font,font.plainSubstrByWidth(hint,w-2),left+1,top+h-13,GOLD);
         super.extractRenderState(g,x,y,dt);
     }
 }
-

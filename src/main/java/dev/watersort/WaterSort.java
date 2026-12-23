@@ -29,6 +29,7 @@ public final class WaterSort implements ClientModInitializer {
     WorldIO world;
     ClientLevel level;
     Entry active;
+    Fillers activeFillers;
     final Map<Kind,StockCheck> checks=new EnumMap<>(Kind.class);
     StockCheck check(Kind kind) { return checks.computeIfAbsent(kind,k->new StockCheck()); }
     boolean auto,walking;
@@ -132,10 +133,11 @@ public final class WaterSort implements ClientModInitializer {
     void tell(String text) {
         message=text;
         var player=Minecraft.getInstance().player;
-        if (player!=null) player.sendOverlayMessage(Component.literal("[水道] "+text));
+        if (player!=null) player.sendOverlayMessage(Component.literal("[仓储编码] "+text));
     }
     void cancel() {
         active=null;
+        activeFillers=null;
         checks.clear();
         mode=Mode.NONE;
         order=List.of();
@@ -159,12 +161,22 @@ public final class WaterSort implements ClientModInitializer {
     void begin(Entry entry) {
         if (entry.sample().issue()!=null || world.stack(entry.sample()).isEmpty())
             throw new IllegalArgumentException("该格无法分箱，请重新扫描");
+        var chosen=Fillers.load(model(),world::stack);
+        if (chosen.isMarker(world.stack(entry.sample())))
+            throw new IllegalArgumentException("目标和填充物相同，请更换或重命名填充物");
+        for (Entry other:model().entries()) {
+            if (entry.lane().right!=other.lane().right || entry.sample().limit()!=other.sample().limit()) continue;
+            if (other.lane().number==entry.lane().number || other.group()==entry.group() || other.slot()==entry.slot())
+                if (chosen.isMarker(world.stack(other.sample())))
+                    throw new IllegalArgumentException(other.label()+" 与填充物冲突，请更换或改名");
+        }
         for (Address target:model().targets(entry)) {
             if (!model().boxes.containsKey(target.key(entry.lane().right)))
                 throw new IllegalArgumentException("缺少箱位："+target.label(entry.lane().right));
         }
         cancel();
         active=entry;
+        activeFillers=chosen;
         model().progress.remove(entry.id());
         message="请打开高亮箱子";
     }
@@ -183,7 +195,7 @@ public final class WaterSort implements ClientModInitializer {
             if (start==null) { start=p; tell("起点 "+p+"，请标终点"); return; }
             Lane lane=new Lane(right,number,new Line(start,p));
             String key=laneKey(right,number);
-            if (model().lanes.containsKey(key)) throw new IllegalArgumentException("水道已存在，请先删除或改编号");
+            if (model().lanes.containsKey(key)) throw new IllegalArgumentException("通道已存在，请先删除或改编号");
             model().lanes.put(key,lane);
             world.scan(lane,true);
             tell(lane.label()+" 已记录 "+lane.line.size()+" 格");
@@ -244,7 +256,7 @@ public final class WaterSort implements ClientModInitializer {
         for (Lane l:model().lanes.values()) changed+=world.scan(l,refresh);
         if (changed>0) save();
         if (refresh || changed>0) message="更新 "+changed+" 格 · "+coverage();
-        if (walking && model().lanes.values().stream().allMatch(Lane::ready)) stop("全部水道已扫描");
+        if (walking && model().lanes.values().stream().allMatch(Lane::ready)) stop("全部通道已扫描");
     }
     String coverage() {
         int n=0,total=0;
@@ -332,7 +344,7 @@ public final class WaterSort implements ClientModInitializer {
         var font=world.mc.font;
         if (active==null) {
             String msg=switch(mode) {
-                case NONE -> walking ? coverage()+" · 沿水道行走" : autoFill?"自动填箱已开启":"";
+                case NONE -> walking ? coverage()+" · 沿通道行走" : autoFill?"自动填箱已开启":"";
                 case LINES -> side(right)+number+" 道 · 记录"+(start==null?"起点":"终点");
                 case BOXES -> currentLabel()+" · 标记箱子";
                 case ORDERED -> (cursor+1)+"/"+order.size()+"  下一箱  "+currentLabel();

@@ -5,9 +5,11 @@ import java.util.*;
 
 final class Model {
     enum Kind {
-        LANE("水道"), GROUP("组"), SLOT("个");
+        LANE("通道"), GROUP("组"), SLOT("个");
         final String name;
         Kind(String name) { this.name = name; }
+        // Keep the keys used by existing WaterSort profiles stable.
+        String storedName() { return this==LANE?"水道":name; }
     }
 
     record Point(int x, int y, int z) {
@@ -21,7 +23,7 @@ final class Model {
             Point d = end.minus(start);
             if (d.y != 0 || d.x != 0 && d.z != 0) throw new IllegalArgumentException("两端必须在同一条水平 X 或 Z 轴线上");
             long length = 1L + Math.abs((long)d.x) + Math.abs((long)d.z);
-            if (length > 1000) throw new IllegalArgumentException("单条水道最多 1000 格");
+            if (length > 1000) throw new IllegalArgumentException("单条通道最多 1000 格");
             return (int)length;
         }
         Point at(int index) {
@@ -71,7 +73,7 @@ final class Model {
     static String side(boolean right) { return right ? "右 " : "左 "; }
     static String laneKey(boolean right, int number) { return (right ? "R":"L")+number; }
     static String boxKey(boolean right, int limit, Kind kind, int n) {
-        return side(right)+limit+" · "+kind.name+" "+n;
+        return side(right)+limit+" · "+kind.storedName()+" "+n;
     }
     // One logical destination is a whole chest, even when it spans two blocks.
     record Address(Kind kind, int number, int limit, int part) {
@@ -87,13 +89,13 @@ final class Model {
             return boxKey(right,limit,kind,number)+(part==0?"":" "+letter());
         }
         String label(boolean right) {
-            String stem=kind==Kind.SLOT?side(right)+limit+" · In"+number:boxKey(right,limit,kind,number);
+            String stem=side(right)+limit+" · "+(kind==Kind.SLOT?"In":kind.name+" ")+number;
             return stem+" "+letter();
         }
         static Address parse(String key) {
             String[] parts=key.split(" ");
             if (parts.length<5) throw new IllegalArgumentException("无法读取箱位 "+key);
-            for (Kind k:Kind.values()) if (k.name.equals(parts[3])) {
+            for (Kind k:Kind.values()) if (k.storedName().equals(parts[3])) {
                 int p=parts.length==6?parts[5].charAt(0)-'A':0;
                 var result=new Address(k,Integer.parseInt(parts[4]),Integer.parseInt(parts[1]),p);
                 if (result.key(key.startsWith("右")).equals(key)) return result;
@@ -146,6 +148,7 @@ final class Model {
     final transient Deque<Map<String,Box>> history=new ArrayDeque<>();
     Map<String,Integer> progress = new HashMap<>();
     int count64=3, count16=3, expected64=247, expected16=247;
+    Sample bulkFiller,unitFiller;
     boolean raise16,raise64,reverseNumbers;
     Set<Kind> reverseOrder=new HashSet<>();
     boolean raise(int limit) { return limit==16?raise16:raise64; }
@@ -257,12 +260,14 @@ final class Model {
     }
 
     record Move(int slot,int take,int total) {}
-    record Change(int shearsOut, int barriersOut, int barriersIn) {}
-    static Change change(int shears, int barriers, int value) {
-        if (value<1 || value>64 || shears<0 || barriers<0) throw new IllegalArgumentException("计数无效");
-        if (barriers>=value) return new Change(0,value,0);
-        if (shears==0) throw new IllegalArgumentException("占位物品不足，当前仅 "+barriers);
-        return new Change(1,barriers,64+barriers-value);
+    record Change(int bulkOut,int unitsOut,int unitsIn) {}
+    static Change change(int bulk,int units,int value,int worth) {
+        if (value<1 || value>64 || bulk<0 || units<0 || worth<1 || 64%worth!=0)
+            throw new IllegalArgumentException("计数无效");
+        if (units>=value) return new Change(0,value,0);
+        int remove=(value-units+worth-1)/worth;
+        if (bulk<remove) throw new IllegalArgumentException("占位物品不足，当前仅 "+(units+bulk*worth));
+        return new Change(remove,units,units+remove*worth-value);
     }
     static List<Move> plan(int[] inventory, int count) {
         List<Move> result=new ArrayList<>();

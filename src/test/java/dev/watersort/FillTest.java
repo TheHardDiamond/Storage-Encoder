@@ -49,7 +49,7 @@ final class FillTest {
         check(first.unchanged(m) && finalState.total()==247 && plan.covered.size()==3 && plan.missing==2);
         check(finalState.contents[0].getItem()==Items.STONE && finalState.contents[1].getItem()==Items.DIRT);
         check(finalState.contents[53].getCount()==49 && finalState.balance()==241);
-        check(finalState.count(finalState.barrier,false)==55);
+        check(finalState.count(finalState.fillers.unit(),false)==55);
         var again=new FillPlan(model,group,false,items::get);
         again.layout(List.of(Arrays.asList(finalState.contents).subList(0,54)));
         check(again.prepare(finalState).isEmpty());

@@ -131,10 +131,10 @@ final class FillSession {
         if (series.size()>1) mod.recent.put(key,new Snapshot(List.copyOf(Arrays.asList(current.contents).subList(0,current.size)),WaterSort.now()));
     }
     void check() {
-        current=new Slots(menu);
+        plan=new FillPlan(mod.model(),addr,right,mod.world::stack);
+        current=new Slots(menu,plan.fillers);
         remember();
         steps=List.of();
-        plan=new FillPlan(mod.model(),addr,right,mod.world::stack);
         List<ItemStack> here=Arrays.asList(current.contents).subList(0,current.size);
         List<List<ItemStack>> all=new ArrayList<>();
         StringJoiner missing=new StringJoiner("、");
@@ -161,7 +161,7 @@ final class FillSession {
                 else if (!mc.player.hasInfiniteMaterials()) {
                     steps=List.of();
                     plan.error("整箱填充需要创造模式");
-                } else status="目标 "+plan.goal+"　待补 "+plan.missing+" 种，箱尾 "+plan.markers/64+" 把剪刀 + "+plan.markers%64+" 屏障";
+                } else status="目标 "+plan.goal+"　待补 "+plan.missing+" 种，箱尾 "+plan.fillers.summary(plan.markers);
             } catch (IllegalArgumentException e) { plan.error(e.getMessage()); }
         }
         buttons();

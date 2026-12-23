@@ -13,7 +13,7 @@ final class FillPlan {
     final List<Issue> problems=new ArrayList<>();
     final List<ItemStack> target=new ArrayList<>();
     final List<Entry> covered=new ArrayList<>();
-    final ItemStack shears=new ItemStack(Items.SHEARS), barrier=new ItemStack(Items.BARRIER);
+    final Fillers fillers;
     final int count,base,weight;
     final boolean raise;
     int goal,missing,markers,needs=-1;
@@ -22,6 +22,7 @@ final class FillPlan {
 
     FillPlan(Model data,Address addr,boolean right,Function<Sample,ItemStack> decode) {
         address=addr;
+        fillers=Fillers.load(data,decode);
         strict=!data.looseOrder;
         count=data.count(addr.limit());
         base=goal=data.expected(addr.limit());
@@ -34,7 +35,7 @@ final class FillPlan {
             sources++;
             if (!l.ready()) error(l.label()+" 尚未扫完");
         }
-        if (sources==0) error("没有对应的水道数据");
+        if (sources==0) error("没有对应的通道数据");
         for (String key:data.boxes.keySet()) {
             if (!key.startsWith(side(right))) continue;
             Address a=Address.parse(key);
@@ -62,7 +63,7 @@ final class FillPlan {
         if (products.isEmpty()) error("该箱没有对应展品，请检查编号、堆叠和扫描方向");
     }
     void error(String msg) { problems.add(new Issue(ItemStack.EMPTY,msg)); }
-    boolean marker(ItemStack s) { return Slots.matches(s,shears) || Slots.matches(s,barrier); }
+    boolean marker(ItemStack s) { return fillers.isMarker(s); }
     int find(ItemStack s) {
         for (int i=0;i<products.size();i++) if (Slots.matches(products.get(i).stack,s)) return i;
         return -1;
@@ -140,7 +141,7 @@ final class FillPlan {
         for (int i=target.size()-1;i>=0 && left>0;i--) {
             if (!target.get(i).isEmpty()) continue;
             int loose=left%64;
-            target.set(i,loose==0?shears.copy():barrier.copyWithCount(loose));
+            target.set(i,loose==0?fillers.fullStack():fillers.unit().copyWithCount(loose));
             left-=loose==0?64:loose;
         }
         if (left!=0) error("没有足够的计数格");

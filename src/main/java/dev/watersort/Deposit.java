@@ -8,7 +8,6 @@ import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import static dev.watersort.Model.*;
 import static dev.watersort.WorldIO.pos;
 
@@ -35,7 +34,7 @@ final class Deposit {
     int expectedBalance=-1, balance, total;
     int expectedLocal=-1;
     boolean allowCounter;
-    final ItemStack shear=new ItemStack(Items.SHEARS), barrier=new ItemStack(Items.BARRIER);
+    final Fillers fillers;
     String notice="";
 
     Deposit(WaterSort mod, ContainerScreen screen, Point clicked, Address target) {
@@ -45,6 +44,7 @@ final class Deposit {
         kind=target.kind();
         mc=mod.world.mc;
         entry=mod.active;
+        fillers=mod.activeFillers;
         wanted=mod.world.stack(entry.sample());
         boxCount=mod.model().series(target,entry.lane().right).size();
         paired=boxCount>1;
@@ -63,7 +63,7 @@ final class Deposit {
                 .bounds(x,y+73,w,20).build();
         confirm.active=canConfirm;
         Screens.getWidgets(screen).add(confirm);
-        withdraw=Button.builder(Component.literal("取出"+cost+"个占位物品"),b->withdraw())
+        withdraw=Button.builder(Component.literal("扣除"+cost+"占位"),b->withdraw())
                 .bounds(x,y+96,w,20).build();
         withdraw.active=canWithdraw();
         Screens.getWidgets(screen).add(withdraw);
@@ -128,10 +128,9 @@ final class Deposit {
             balance=total=0;
             for (int i=0;i<menu.getRowCount()*9;i++) {
                 ItemStack item=menu.getSlot(i).getItem();
-                boolean bundle=Slots.matches(item,shear);
                 int value=Slots.value(item);
                 total+=value;
-                if (bundle || Slots.matches(item,barrier)) balance+=value;
+                if (fillers.isMarker(item)) balance+=value;
             }
         }
         withdraw.active=canWithdraw();
@@ -230,7 +229,7 @@ final class Deposit {
         int kinds=adding?1:0,units=adding?cost:0;
         for (int i=0;i<size;i++) {
             ItemStack stack=menu.getSlot(i).getItem();
-            if (stack.isEmpty() || Slots.matches(stack,shear) || Slots.matches(stack,barrier)) continue;
+            if (stack.isEmpty() || fillers.isMarker(stack)) continue;
             kinds++;
             units+=Slots.value(stack);
         }
@@ -255,7 +254,7 @@ final class Deposit {
             if (slot.container!=mc.player.getInventory()) throw new IllegalArgumentException("背包布局异常");
             if (same(slot.getItem()) && slot.mayPickup(mc.player)) inventory[i]=slot.getItem().getCount();
         }
-        Slots transaction=new Slots(menu);
+        Slots transaction=new Slots(menu,fillers);
         if (mc.player.hasInfiniteMaterials()) {
             int source=transaction.stage(wanted.copyWithCount(goal));
             transaction.move(source,dest,goal);
@@ -270,16 +269,15 @@ final class Deposit {
         if (!canWithdraw()) return;
         try {
             validate();
-            if (Slots.matches(wanted,barrier))
-                throw new IllegalArgumentException("屏障与计数物品相同，请手动处理");
-            Slots t=new Slots(menu);
-            Change change=t.withdraw(cost,mc.player.hasInfiniteMaterials());
+            if (fillers.isMarker(wanted))
+                throw new IllegalArgumentException("目标与填充物相同，请检查设置");
+            Slots t=new Slots(menu,fillers);
+            t.withdraw(cost,mc.player.hasInfiniteMaterials());
             withdrawn=true;
             withdraw.active=false;
             t.execute(mc,menu);
             expectedBalance=t.balance();
-            notice=change.shearsOut()==0 ? "已取出 "+cost+" 个屏障" :
-                    "已取出 1 把剪刀，剩余 "+change.barriersIn()+" 个屏障";
+            notice="已扣除 "+cost+" 单位，剩余占位 "+expectedBalance;
         } catch (RuntimeException ex) {
             if (withdrawn) warn(ex.getMessage());
             else notice=ex.getMessage();

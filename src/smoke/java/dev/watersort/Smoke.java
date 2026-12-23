@@ -540,6 +540,60 @@ public final class Smoke implements FabricClientGameTest {
                     throw new AssertionError("Signal did not drop");
             });
             close(test);
+            game.getServer().runOnServer(server->{
+                for (BlockPos half:java.util.List.of(p.west(3),p.west(4)))
+                    ((Container)server.overworld().getBlockEntity(half)).clearContent();
+            });
+            test.runOnClient(mc->{
+                mod.tab=7;
+                var panel=new Panel(mod);
+                mc.gui.setScreen(panel);
+                var fields=panel.children().stream().filter(net.minecraft.client.gui.components.EditBox.class::isInstance)
+                        .map(net.minecraft.client.gui.components.EditBox.class::cast).toList();
+                var buttons=panel.children().stream().filter(net.minecraft.client.gui.components.Button.class::isInstance)
+                        .map(net.minecraft.client.gui.components.Button.class::cast).toList();
+                fields.getFirst().setValue("minecraft:ender_pearl");
+                var original=mc.player.getMainHandItem();
+                var paper=new ItemStack(Items.PAPER);
+                paper.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("Encoder Unit"));
+                mc.player.setItemInHand(InteractionHand.MAIN_HAND,paper);
+                buttons.stream().filter(b->b.getMessage().getString().equals("读取主手")).toList().getLast().onPress(null);
+                mc.player.setItemInHand(InteractionHand.MAIN_HAND,original);
+                buttons.stream().filter(b->b.getMessage().getString().equals("保存填充物")).findFirst().orElseThrow().onPress(null);
+                try {
+                    var reload=new WorldIO(mc);
+                    var saved=Fillers.load(reload.model,reload::stack);
+                    if (saved.bulk().getItem()!=Items.ENDER_PEARL || !Slots.matches(saved.unit(),paper))
+                        throw new AssertionError("Filler template not saved");
+                } catch (java.io.IOException e) { throw new AssertionError(e); }
+            });
+            test.takeScreenshot("fillers");
+            test.runOnClient(mc->{
+                mc.gui.setScreen(null);
+                mod.autoFill=true;
+                mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
+                        new BlockHitResult(Vec3.atCenterOf(p.west(3)),Direction.NORTH,p.west(3),false));
+            });
+            test.waitTicks(95);
+            test.runOnClient(mc->{
+                if (mod.bulk==null || !mod.bulk.finished || mod.bulk.halted || mod.bulk.plan.goal!=494)
+                    throw new AssertionError("Custom fill failed "+mod.message);
+            });
+            test.takeScreenshot("custom");
+            game.getConnection().waitForServerboundPackets();
+            game.getServer().runOnServer(server->{
+                var level=server.overworld();
+                var chest=new CompoundContainer((Container)level.getBlockEntity(p.west(3)),(Container)level.getBlockEntity(p.west(4)));
+                int full=0,units=0,total=0;
+                for (int i=0;i<54;i++) {
+                    var stack=chest.getItem(i);
+                    if (stack.getItem()==Items.ENDER_PEARL && stack.getCount()==16) full++;
+                    if (stack.getItem()==Items.PAPER && stack.getHoverName().getString().equals("Encoder Unit")) units+=stack.getCount();
+                    total+=Slots.value(stack);
+                }
+                if (total!=494 || full!=2 || units!=54) throw new AssertionError("Server custom filler mismatch "+total+" "+full+" "+units);
+            });
+            close(test);
         }
     }
 }

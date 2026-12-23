@@ -14,14 +14,17 @@ final class Slots {
     int staged=-1;
     ItemStack supply=ItemStack.EMPTY;
     final List<Step> steps=new ArrayList<>();
-    final ItemStack shear=new ItemStack(Items.SHEARS), barrier=new ItemStack(Items.BARRIER);
+    final Fillers fillers;
 
-    Slots(ChestMenu menu) {
+    Slots(ChestMenu menu) { this(menu,Fillers.defaults()); }
+    Slots(ChestMenu menu,Fillers fillers) {
+        this.fillers=fillers;
         size=menu.getRowCount()*9;
         contents=new ItemStack[menu.slots.size()];
         for (int i=0;i<contents.length;i++) contents[i]=menu.getSlot(i).getItem().copy();
     }
     Slots(Slots previous) {
+        fillers=previous.fillers;
         size=previous.size;
         contents=previous.contents.clone();
     }
@@ -44,7 +47,8 @@ final class Slots {
             if (matches(contents[i],type)) n+=contents[i].getCount();
         return n;
     }
-    int balance() { return count(shear,true)*64+count(barrier,true); }
+    int bulkCount() { return fillers.shared()?0:count(fillers.bulk(),true); }
+    int balance() { return bulkCount()*fillers.bulkValue()+count(fillers.unit(),true); }
     int total() {
         int total=0;
         for (int i=0;i<size;i++) total+=value(contents[i]);
@@ -97,23 +101,24 @@ final class Slots {
 
     Change withdraw(int amount, boolean creative) {
         int before=balance();
-        Change change=change(count(shear,true),count(barrier,true),amount);
-        int need=change.barriersIn()-change.barriersOut();
-        if (creative && need>0) stage(barrier.copyWithCount(need));
-        if (need>count(barrier,false))
-            throw new IllegalArgumentException("找零还差 "+(need-count(barrier,false))+" 个屏障");
-        // Net out loose barriers when breaking a shear, leaving their stack in place.
-        relocate(shear,change.shearsOut(),true);
+        ItemStack unit=fillers.unit();
+        Change change=change(bulkCount(),count(unit,true),amount,fillers.bulkValue());
+        int need=change.unitsIn()-change.unitsOut();
+        if (creative && need>0) stage(unit.copyWithCount(need));
+        if (need>count(unit,false))
+            throw new IllegalArgumentException("找零还差 "+unit.getHoverName().getString()+" ×"+(need-count(unit,false)));
+        // Move only the net difference, leaving as many existing units in place as possible.
+        relocate(fillers.bulk(),change.bulkOut(),true);
         if (need>0 && creative) {
             int dest=-1;
             for (int i=size-1;i>=0;i--) {
-                if (matches(contents[i],barrier)) { dest=i; break; }
+                if (matches(contents[i],unit)) { dest=i; break; }
                 if (dest<0 && contents[i].isEmpty()) dest=i;
             }
             if (dest<0) throw new IllegalArgumentException("无法找零，请检查箱子空间");
             move(staged,dest,need);
-        } else if (need>0) relocate(barrier,need,false);
-        if (need<0) relocate(barrier,-need,true);
+        } else if (need>0) relocate(unit,need,false);
+        if (need<0) relocate(unit,-need,true);
         if (balance()!=before-amount) throw new IllegalArgumentException("占位余额校验失败");
         return change;
     }

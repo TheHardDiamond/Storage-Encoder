@@ -126,8 +126,8 @@ public final class LogicTest {
         copy.undo();
         check(copy.boxes.size()==2);
         check(copy.expected(64)==247 && copy.expected(16)==247);
-        reject(()->change(0,2,3));
-        check(change(1,1,3).equals(new Change(1,1,62)));
+        reject(()->change(0,2,3,64));
+        check(change(1,1,3,64).equals(new Change(1,1,62)));
         for (int i=0;i<100;i++) check(decide(i,3)==(i==0?Action.PUT:i==3?Action.CORRECT:Action.WARN));
         reject(()->plan(new int[]{1,1},3));
         check(plan(new int[]{0,1,64},3).equals(List.of(new Move(1,1,1),new Move(2,2,64))));
@@ -140,7 +140,7 @@ public final class LogicTest {
             for (var move:moves) check(move.total()==inv[move.slot()] && move.take()<=move.total());
         }
         vanilla(args);
-        System.out.println("WaterSort: "+checks+" checks passed");
+        System.out.println("Storage Encoder: "+checks+" checks passed");
     }
     static void vanilla(String[] args) {
         SharedConstants.tryDetectVersion();
@@ -157,6 +157,7 @@ public final class LogicTest {
         }
         Inventory bag=new Inventory(null,new EntityEquipment());
         FillTest.verify(bag);
+        FillerTest.verify(bag);
         if (args.length>0) FillTest.profile(args[0],bag,lookup.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE));
         for (ChestMenu m:List.of(ChestMenu.threeRows(1,bag),ChestMenu.sixRows(2,bag))) {
             int n=m.getRowCount()*9;
@@ -170,8 +171,8 @@ public final class LogicTest {
                 check(test.total()==64+loose+3);
                 Change c=test.withdraw(amount,true);
                 check(test.balance()==64+loose-amount && test.total()==67+loose-amount);
-                check(c.shearsOut()==(loose>=amount?0:1));
-                check(test.contents[0].getCount()==3 && test.count(test.shear,false)==c.shearsOut());
+                check(c.bulkOut()==(loose>=amount?0:1));
+                check(test.contents[0].getCount()==3 && test.count(test.fillers.bulk(),false)==c.bulkOut());
                 check(test.staged<0 || test.contents[test.staged].isEmpty());
             }
             m.getContainer().setItem(n-2,ItemStack.EMPTY);
@@ -179,7 +180,7 @@ public final class LogicTest {
             bag.setItem(1,new ItemStack(Items.BARRIER,64));
             Slots normal=new Slots(m);
             normal.withdraw(3,false);
-            check(normal.balance()==61 && normal.count(normal.barrier,false)==3);
+            check(normal.balance()==61 && normal.count(normal.fillers.unit(),false)==3);
             bag.setItem(1,ItemStack.EMPTY);
             Slots transfer=new Slots(m);
             transfer.move(transfer.stage(new ItemStack(Items.ENDER_PEARL,3)),1,3);

@@ -50,7 +50,7 @@ final class WorldIO {
         if (model==null || model.count16<1 || model.count16>16 || model.count64<1 || model.count64>64)
             throw new IOException("分箱数量无效");
         for (Lane l:model.lanes.values()) {
-            if (l.raw.size()!=l.line.size() || l.number<1) throw new IOException("水道配置无效");
+            if (l.raw.size()!=l.line.size() || l.number<1) throw new IOException("通道配置无效");
         }
         model.bindCheck();
     }
@@ -104,6 +104,15 @@ final class WorldIO {
         return decoded.computeIfAbsent(sample,s -> ItemStack.CODEC.parse(
                 level.registryAccess().createSerializationContext(JsonOps.INSTANCE),s.item())
                 .result().orElse(ItemStack.EMPTY));
+    }
+
+    Sample template(ItemStack stack) {
+        var ops=level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+        var item=ItemStack.CODEC.encodeStart(ops,stack.copyWithCount(1)).result()
+                .orElseThrow(()->new IllegalArgumentException("无法保存此物品的组件"));
+        var value=new Sample(null,item,stack.getMaxStackSize(),null);
+        if (!Slots.matches(stack,stack(value))) throw new IllegalArgumentException("物品组件校验失败");
+        return value;
     }
 
     Sample read(Point p) {

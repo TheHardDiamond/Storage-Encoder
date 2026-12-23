@@ -5,4 +5,4 @@ pluginManagement {
         mavenCentral()
     }
 }
-rootProject.name = 'water-sort'
+rootProject.name = 'storage-encoder'
