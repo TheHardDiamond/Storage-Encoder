@@ -1,0 +1,6 @@
+{
+  "key.storage_encoder.open": "Storage Encoder - Open panel",
+  "key.storage_encoder.toggle": "Storage Encoder - Toggle interface",
+  "key.storage_encoder.mark": "Storage Encoder - Mark chest or lane endpoint",
+  "key.storage_encoder.stop": "Storage Encoder - Stop task or marking"
+}

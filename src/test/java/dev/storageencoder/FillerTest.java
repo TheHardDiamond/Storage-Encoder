@@ -1,4 +1,4 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import java.util.*;
 import net.minecraft.core.component.DataComponents;
@@ -6,8 +6,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.*;
-import static dev.watersort.Model.*;
-import static dev.watersort.LogicTest.*;
+import static dev.storageencoder.Model.*;
+import static dev.storageencoder.LogicTest.*;
 
 final class FillerTest {
     static void verify(Inventory bag) {

@@ -1,6 +1,6 @@
 {
   "required": true,
-  "package": "dev.watersort.mixin",
+  "package": "dev.storageencoder.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [ "SyncMixin" ],
   "injectors": { "defaultRequire": 1 }

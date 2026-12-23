@@ -1,10 +1,10 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import java.util.function.Function;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
-import static dev.watersort.Model.*;
+import static dev.storageencoder.Model.*;
 
 /** Exact stack templates. The full-stack material contributes 64 units per full slot. */
 record Fillers(ItemStack bulk,ItemStack unit) {

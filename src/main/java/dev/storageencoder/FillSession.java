@@ -1,4 +1,4 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import java.util.*;
 import net.fabricmc.fabric.api.client.screen.v1.*;
@@ -8,11 +8,11 @@ import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
-import static dev.watersort.Model.*;
+import static dev.storageencoder.Model.*;
 
 final class FillSession {
     record Snapshot(List<ItemStack> items,long when) {}
-    final WaterSort mod;
+    final StorageEncoder mod;
     final Minecraft mc;
     final ChestMenu menu;
     final Point pos;
@@ -29,7 +29,7 @@ final class FillSession {
     List<Slots> steps=List.of();
     Slots current;
     String status="等待箱子同步";
-    FillSession(WaterSort mod,ContainerScreen screen,Point pos,String key) {
+    FillSession(StorageEncoder mod,ContainerScreen screen,Point pos,String key) {
         this.mod=mod;
         mc=mod.world.mc;
         this.pos=pos;
@@ -128,7 +128,7 @@ final class FillSession {
                 throw new IllegalArgumentException("背包或箱子布局异常");
     }
     void remember() {
-        if (series.size()>1) mod.recent.put(key,new Snapshot(List.copyOf(Arrays.asList(current.contents).subList(0,current.size)),WaterSort.now()));
+        if (series.size()>1) mod.recent.put(key,new Snapshot(List.copyOf(Arrays.asList(current.contents).subList(0,current.size)),StorageEncoder.now()));
     }
     void check() {
         plan=new FillPlan(mod.model(),addr,right,mod.world::stack);
@@ -143,7 +143,7 @@ final class FillSession {
             String mate=a.key(right);
             Snapshot snap=mod.recent.get(mate);
             if (!mod.model().boxes.containsKey(mate)) plan.error("未绑定 "+a.label(right));
-            else if (snap==null || WaterSort.now()-snap.when>StockCheck.MAX_AGE) missing.add(a.letter());
+            else if (snap==null || StorageEncoder.now()-snap.when>StockCheck.MAX_AGE) missing.add(a.letter());
             else {
                 expires=Math.min(expires,snap.when+StockCheck.MAX_AGE);
                 all.add(snap.items);
@@ -213,7 +213,7 @@ final class FillSession {
                 validate();
                 if (!current.unchanged(menu)) throw new IllegalArgumentException("箱子或背包变化，请重新打开核对");
                 if (finished) { remember(); return; }
-                if (WaterSort.now()>expires) throw new IllegalArgumentException("查重过期，请重新打开另一箱");
+                if (StorageEncoder.now()>expires) throw new IllegalArgumentException("查重过期，请重新打开另一箱");
                 if (delay>0) { delay--; return; }
                 if (index==steps.size()) { remember(); done(); return; }
                 Slots step=steps.get(index);
@@ -233,7 +233,7 @@ final class FillSession {
                 check();
                 if (mod.autoFill && fill.active) begin();
             } else if (!current.unchanged(menu)) halt("箱子或背包变化，请重新开箱核对");
-            else if (WaterSort.now()>expires) halt("查重过期，请重新打开另一箱");
+            else if (StorageEncoder.now()>expires) halt("查重过期，请重新打开另一箱");
             else remember();
         } catch (RuntimeException ex) { halt(ex.getMessage()); }
     }

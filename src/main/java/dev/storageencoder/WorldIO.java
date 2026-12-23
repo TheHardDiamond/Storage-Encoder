@@ -1,4 +1,4 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import com.google.gson.*;
 import com.mojang.serialization.JsonOps;
@@ -25,7 +25,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.*;
-import static dev.watersort.Model.*;
+import static dev.storageencoder.Model.*;
 
 final class WorldIO {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -44,18 +44,30 @@ final class WorldIO {
         else if (mc.getCurrentServer()!=null) world="server/"+mc.getCurrentServer().ip;
         else world="connection/"+mc.getConnection().getConnection().getRemoteAddress();
         String key=world+"/"+level.dimension().identifier();
-        file=FabricLoader.getInstance().getConfigDir().resolve("watersort")
+        file=FabricLoader.getInstance().getConfigDir().resolve(StorageEncoder.ID)
                 .resolve(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8))+".json");
-        model=Files.exists(file) ? GSON.fromJson(Files.readString(file),Model.class) : new Model();
+        model=loadProfile(file);
+    }
+
+    static Model loadProfile(Path file) throws IOException {
+        Path source=LegacySettings.source(file);
+        Model model=Files.exists(source) ? GSON.fromJson(Files.readString(source),Model.class) : new Model();
         if (model==null || model.count16<1 || model.count16>16 || model.count64<1 || model.count64>64)
             throw new IOException("分箱数量无效");
         for (Lane l:model.lanes.values()) {
             if (l.raw.size()!=l.line.size() || l.number<1) throw new IOException("通道配置无效");
         }
+        LegacySettings.renameLanes(model);
         model.bindCheck();
+        if (!source.equals(file) && Files.notExists(file)) saveProfile(file,model);
+        return model;
     }
 
     void save() throws IOException {
+        saveProfile(file,model);
+    }
+
+    private static void saveProfile(Path file,Model model) throws IOException {
         Files.createDirectories(file.getParent());
         Path tmp=file.resolveSibling(file.getFileName()+".tmp");
         Files.writeString(tmp,GSON.toJson(model));

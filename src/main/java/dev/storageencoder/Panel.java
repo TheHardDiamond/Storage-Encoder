@@ -1,4 +1,4 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -7,10 +7,10 @@ import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
-import static dev.watersort.Model.*;
+import static dev.storageencoder.Model.*;
 
 final class Panel extends Screen {
-    private final WaterSort mod;
+    private final StorageEncoder mod;
     private final Model data;
     private final Point aimed;
     int left,top,w,h;
@@ -20,7 +20,7 @@ final class Panel extends Screen {
     List<Consumer<GuiGraphicsExtractor>> layers=new ArrayList<>();
     static final int TEXT=0xffeef3f8, ACCENT=0xff7be6ca, MUTED=0xffb5c4d1, GOLD=0xffffcf84;
 
-    Panel(WaterSort mod) {
+    Panel(StorageEncoder mod) {
         super(Component.literal("仓储编码"));
         this.mod=mod;
         data=mod.model();
@@ -159,7 +159,7 @@ final class Panel extends Screen {
         button(130,49,47,"查看",()->{mod.number=read(num,1,1000);removing=false;refresh();});
         button(181,49,w-181,"连续标起点 / 终点",()->{
             mod.number=read(num,1,1000);
-            mod.cancel(); mod.mode=WaterSort.Mode.LINES; onClose();
+            mod.cancel(); mod.mode=StorageEncoder.Mode.LINES; onClose();
         });
         String id=laneKey(mod.right,mod.number);
         Lane lane=data.lanes.get(id);
@@ -207,7 +207,7 @@ final class Panel extends Screen {
         });
         button(0,96,w/2-2,"连续标箱 · "+mod.mark.getTranslatedKeyMessage().getString(),()->{
             mod.boxNumber=read(num,1,1000);
-            mod.cancel(); mod.mode=WaterSort.Mode.BOXES; onClose();
+            mod.cancel(); mod.mode=StorageEncoder.Mode.BOXES; onClose();
         });
         button(w/2,96,w/2,"绑定准星箱",()->{
             mod.boxNumber=read(num,1,1000);
@@ -238,7 +238,7 @@ final class Panel extends Screen {
             var layout=sequence(read(lanes,1,100),read(groups,1,100),read(g16,1,100));
             if (!doubleLane) layout=layout.stream().filter(a->a.part()==0).toList();
             mod.startOrder(layout);
-            if (mod.mode==WaterSort.Mode.ORDERED) onClose();
+            if (mod.mode==StorageEncoder.Mode.ORDERED) onClose();
         });
     }
 

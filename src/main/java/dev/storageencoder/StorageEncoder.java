@@ -1,7 +1,9 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import java.util.*;
+import java.io.IOException;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -20,11 +22,12 @@ import net.minecraft.world.item.ItemStack;
 import com.mojang.blaze3d.platform.InputConstants;
 import org.slf4j.LoggerFactory;
 
-import static dev.watersort.Model.*;
-import static dev.watersort.WorldIO.*;
+import static dev.storageencoder.Model.*;
+import static dev.storageencoder.WorldIO.*;
 
-public final class WaterSort implements ClientModInitializer {
-    static WaterSort instance;
+public final class StorageEncoder implements ClientModInitializer {
+    static final String ID="storage_encoder";
+    static StorageEncoder instance;
     KeyMapping open,mark,stopKey,toggle;
     WorldIO world;
     ClientLevel level;
@@ -55,7 +58,7 @@ public final class WaterSort implements ClientModInitializer {
     String currentLabel() { return address(boxNumber).label(right); }
 
     private KeyMapping key(String name,int code) {
-        return KeyMappingHelper.registerKeyMapping(new KeyMapping("key.watersort."+name,code,KeyMapping.Category.INVENTORY));
+        return KeyMappingHelper.registerKeyMapping(new KeyMapping("key."+ID+"."+name,code,KeyMapping.Category.INVENTORY));
     }
     @Override public void onInitializeClient() {
         instance=this;
@@ -63,8 +66,20 @@ public final class WaterSort implements ClientModInitializer {
         mark=key("mark",InputConstants.KEY_I);
         stopKey=key("stop",InputConstants.KEY_K);
         toggle=key("toggle",InputConstants.KEY_J);
+        try {
+            var options=FabricLoader.getInstance().getGameDir().resolve("options.txt");
+            var bindings=Map.of("open",open,"mark",mark,"stop",stopKey,"toggle",toggle);
+            var previous=LegacySettings.keys(options);
+            for (var entry:previous.entrySet()) {
+                try { bindings.get(entry.getKey()).setKey(InputConstants.getKey(entry.getValue())); }
+                catch (IllegalArgumentException ignored) { /* Keep the new default for unknown keys. */ }
+            }
+            if (!previous.isEmpty()) KeyMapping.resetMapping();
+        } catch (IOException ex) {
+            LoggerFactory.getLogger(ID).warn("Could not read previous key bindings",ex);
+        }
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
-        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("watersort","targets"),(g,t)->hud(g));
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID,"targets"),(g,t)->hud(g));
         UseBlockCallback.EVENT.register((player,level,hand,hit)->{
             if (world!=null && world.level==level && player==world.mc.player && !model().hidden && mode==Mode.NONE && !walking) {
                 pending=null;
@@ -126,7 +141,7 @@ public final class WaterSort implements ClientModInitializer {
     void save() {
         try { world.save(); }
         catch (Exception ex) {
-            LoggerFactory.getLogger("watersort").error("Saving {}",world.file,ex);
+            LoggerFactory.getLogger(ID).error("Saving {}",world.file,ex);
             stop("配置保存失败，请检查日志");
         }
     }
@@ -282,7 +297,7 @@ public final class WaterSort implements ClientModInitializer {
             if (level!=null) {
                 try { world=new WorldIO(mc); }
                 catch (Exception ex) {
-                    LoggerFactory.getLogger("watersort").error("Loading profile",ex);
+                    LoggerFactory.getLogger(ID).error("Loading profile",ex);
                     message="无法读取分箱配置，已停用，请检查日志";
                 }
             }

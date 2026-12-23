@@ -1,4 +1,4 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import java.util.*;
 import com.google.gson.*;
@@ -11,7 +11,7 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.core.Direction;
-import static dev.watersort.Model.*;
+import static dev.storageencoder.Model.*;
 
 public final class LogicTest {
     static int checks;
@@ -25,7 +25,8 @@ public final class LogicTest {
     }
     static Sample block(String id,int limit) { return new Sample(id,new JsonPrimitive("item"),limit,null); }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws java.io.IOException {
+        MigrationTest.verify();
         var p=new Point(100,65,100);
         for (Point delta:List.of(new Point(1,0,0),new Point(-1,0,0),new Point(0,0,1),new Point(0,0,-1))) {
             Line l=new Line(p,p.add(delta,99));
@@ -42,7 +43,7 @@ public final class LogicTest {
         var items=model.entries();
         check(items.stream().map(Entry::index).toList().equals(List.of(2,3,4,5,6,7,11)));
         check(items.getLast().group()==2 && items.getLast().slot()==2);
-        check(items.get(3).key(Kind.LANE).equals("左 16 · 水道 2"));
+        check(items.get(3).key(Kind.LANE).equals("左 16 · 通道 2"));
         check(items.get(3).key(Kind.GROUP).equals("左 16 · 组 1"));
         check(items.get(3).key(Kind.SLOT).equals("左 16 · 个 6"));
         var firstBox=new Address(Kind.LANE,1,64,false);

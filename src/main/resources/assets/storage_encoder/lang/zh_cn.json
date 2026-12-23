@@ -1,0 +1,6 @@
+{
+  "key.storage_encoder.open": "仓储编码 · 打开面板",
+  "key.storage_encoder.toggle": "仓储编码 · 显示或隐藏辅助界面",
+  "key.storage_encoder.mark": "仓储编码 · 连续标箱 / 记录端点",
+  "key.storage_encoder.stop": "仓储编码 · 停止任务和标记"
+}

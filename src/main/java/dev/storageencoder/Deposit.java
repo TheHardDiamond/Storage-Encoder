@@ -1,4 +1,4 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import java.util.List;
 import net.fabricmc.fabric.api.client.screen.v1.*;
@@ -8,12 +8,12 @@ import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.ItemStack;
-import static dev.watersort.Model.*;
-import static dev.watersort.WorldIO.pos;
+import static dev.storageencoder.Model.*;
+import static dev.storageencoder.WorldIO.pos;
 
 /** One physical chest opening. Never reuse a menu id across screens. */
 final class Deposit {
-    final WaterSort mod;
+    final StorageEncoder mod;
     final Minecraft mc;
     final Entry entry;
     final Address target;
@@ -37,7 +37,7 @@ final class Deposit {
     final Fillers fillers;
     String notice="";
 
-    Deposit(WaterSort mod, ContainerScreen screen, Point clicked, Address target) {
+    Deposit(StorageEncoder mod, ContainerScreen screen, Point clicked, Address target) {
         this.mod=mod;
         this.clicked=clicked;
         this.target=target;
@@ -164,7 +164,7 @@ final class Deposit {
     }
 
     private boolean selectBox(int have) {
-        long now=WaterSort.now();
+        long now=StorageEncoder.now();
         check.observe(target.part(),have,emptySlot()>=0 && threshold(true)>0,now);
         var decision=check.decide(boxCount,goal,now);
         String label=Address.letter(decision.part());
@@ -286,7 +286,7 @@ final class Deposit {
     private void complete(String message) {
         expectedLocal=existing();
         if (paired) {
-            check.observe(target.part(),expectedLocal,emptySlot()>=0,WaterSort.now());
+            check.observe(target.part(),expectedLocal,emptySlot()>=0,StorageEncoder.now());
             if (settle==0 && expectedLocal==goal && !withdrawn)
                 notice=check.counts()+"，已核对";
         }

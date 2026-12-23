@@ -1,9 +1,9 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import java.util.*;
 import java.util.function.Function;
 import net.minecraft.world.item.*;
-import static dev.watersort.Model.*;
+import static dev.storageencoder.Model.*;
 
 /** Pure layout calculation. Never changes the menu or the supplied stacks. */
 final class FillPlan {

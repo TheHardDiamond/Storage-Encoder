@@ -1,4 +1,4 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -14,13 +14,13 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.*;
-import static dev.watersort.Model.*;
+import static dev.storageencoder.Model.*;
 
 public final class Smoke implements FabricClientGameTest {
     static void open(ClientGameTestContext t,BlockPos pos) {
         t.runOnClient(mc->mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
                 new BlockHitResult(Vec3.atCenterOf(pos),Direction.NORTH,pos,false)));
-        t.waitFor(mc->WaterSort.instance.deposit!=null && WaterSort.instance.deposit.synced);
+        t.waitFor(mc->StorageEncoder.instance.deposit!=null && StorageEncoder.instance.deposit.synced);
         t.waitTicks(6);
     }
     static void close(ClientGameTestContext t) {
@@ -30,7 +30,7 @@ public final class Smoke implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext test) {
         try (var game=test.worldBuilder().create()) {
             game.getConnection().waitForChunksDownload();
-            var mod=WaterSort.instance;
+            var mod=StorageEncoder.instance;
             test.waitFor(mc->mod.world!=null && mc.gui.screen()==null);
             var p=test.computeOnClient(mc->mc.player.blockPosition().east(2));
             var splitChest=p.west(2).south(3);

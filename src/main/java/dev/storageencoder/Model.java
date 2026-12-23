@@ -1,4 +1,4 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import com.google.gson.JsonElement;
 import java.util.*;
@@ -8,8 +8,6 @@ final class Model {
         LANE("通道"), GROUP("组"), SLOT("个");
         final String name;
         Kind(String name) { this.name = name; }
-        // Keep the keys used by existing WaterSort profiles stable.
-        String storedName() { return this==LANE?"水道":name; }
     }
 
     record Point(int x, int y, int z) {
@@ -73,7 +71,7 @@ final class Model {
     static String side(boolean right) { return right ? "右 " : "左 "; }
     static String laneKey(boolean right, int number) { return (right ? "R":"L")+number; }
     static String boxKey(boolean right, int limit, Kind kind, int n) {
-        return side(right)+limit+" · "+kind.storedName()+" "+n;
+        return side(right)+limit+" · "+kind.name+" "+n;
     }
     // One logical destination is a whole chest, even when it spans two blocks.
     record Address(Kind kind, int number, int limit, int part) {
@@ -95,7 +93,7 @@ final class Model {
         static Address parse(String key) {
             String[] parts=key.split(" ");
             if (parts.length<5) throw new IllegalArgumentException("无法读取箱位 "+key);
-            for (Kind k:Kind.values()) if (k.storedName().equals(parts[3])) {
+            for (Kind k:Kind.values()) if (k.name.equals(parts[3])) {
                 int p=parts.length==6?parts[5].charAt(0)-'A':0;
                 var result=new Address(k,Integer.parseInt(parts[4]),Integer.parseInt(parts[1]),p);
                 if (result.key(key.startsWith("右")).equals(key)) return result;

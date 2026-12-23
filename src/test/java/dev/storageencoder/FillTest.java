@@ -1,4 +1,4 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import java.util.*;
 import java.nio.file.*;
@@ -7,8 +7,8 @@ import com.mojang.serialization.DynamicOps;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.*;
-import static dev.watersort.Model.*;
-import static dev.watersort.LogicTest.*;
+import static dev.storageencoder.Model.*;
+import static dev.storageencoder.LogicTest.*;
 
 final class FillTest {
     static List<ItemStack> empty(int n) { return new ArrayList<>(Collections.nCopies(n,ItemStack.EMPTY)); }
@@ -124,6 +124,8 @@ final class FillTest {
         Model data;
         try { data=new Gson().fromJson(Files.readString(Path.of(path)),Model.class); }
         catch (Exception e) { throw new AssertionError(e); }
+        try { LegacySettings.renameLanes(data); }
+        catch (java.io.IOException e) { throw new AssertionError(e); }
         var keys=new LinkedHashSet<>(data.boxes.keySet());
         data.reverseNumbers=true;
         data.reverseOrder.add(Kind.LANE);

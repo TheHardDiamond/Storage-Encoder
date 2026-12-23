@@ -6,5 +6,7 @@ LICENSE text eol=lf
 *.json text eol=lf
 *.gradle text eol=lf
 *.md text eol=lf
+*.yml text eol=lf
+*.sh text eol=lf
 *.png binary
 *.jar binary

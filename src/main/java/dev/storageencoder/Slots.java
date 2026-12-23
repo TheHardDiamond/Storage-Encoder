@@ -1,10 +1,10 @@
-package dev.watersort;
+package dev.storageencoder;
 
 import java.util.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.*;
-import static dev.watersort.Model.*;
+import static dev.storageencoder.Model.*;
 
 /** Plans complete cursor moves on a copy of a vanilla chest menu before sending input. */
 final class Slots {
