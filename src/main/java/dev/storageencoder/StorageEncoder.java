@@ -6,7 +6,6 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.client.KeyMapping;
@@ -79,7 +78,7 @@ public final class StorageEncoder implements ClientModInitializer {
             LoggerFactory.getLogger(ID).warn("Could not read previous key bindings",ex);
         }
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
-        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID,"targets"),(g,t)->hud(g));
+        GuiCompat.registerHud(Identifier.fromNamespaceAndPath(ID,"targets"),this::hud);
         UseBlockCallback.EVENT.register((player,level,hand,hit)->{
             if (world!=null && world.level==level && player==world.mc.player && !model().hidden && mode==Mode.NONE && !walking) {
                 pending=null;

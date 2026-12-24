@@ -4,12 +4,11 @@ import java.util.*;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import static dev.storageencoder.Model.*;
 
-final class Panel extends Screen {
+final class Panel extends GuiCompat {
     private final StorageEncoder mod;
     private final Model data;
     private final Point aimed;
@@ -523,7 +522,7 @@ final class Panel extends Screen {
     }
 
     int mouseX,mouseY;
-    @Override public void extractRenderState(GuiGraphicsExtractor g,int x,int y,float dt) {
+    @Override void drawPanel(GuiGraphicsExtractor g,int x,int y) {
         mouseX=x;mouseY=y;
         g.fill(left-6,top-4,left+w+6,top+h+4,0xf0131c26);
         g.fill(left-6,top-4,left+w+6,top-2,ACCENT);
@@ -532,6 +531,5 @@ final class Panel extends Screen {
         if (mod.tab==4 && selected.isEmpty() && !data.hidden && !mod.message.contains("失败"))
             hint="蓝色已绑定，灰色为空。点两个编号即可交换或移动。";
         g.text(font,font.plainSubstrByWidth(hint,w-2),left+1,top+h-13,GOLD);
-        super.extractRenderState(g,x,y,dt);
     }
 }

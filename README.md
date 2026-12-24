@@ -8,7 +8,14 @@ Storage Encoder 面向全物品分类机等大型红石仓储系统。标记世�
 
 ## 安装
 
-Minecraft Java 26.3 的纯客户端 Fabric Mod。使用 Java 25、Fabric Loader 0.19.5 和 Fabric API 0.161.0+26.3 构建。在 [Releases](https://github.com/TheHardDiamond/Storage-Encoder/releases) 下载对应版本的 `storage-encoder-<版本>.jar`，放进该实例的 `mods` 目录，保留 Fabric API。无需 Servux。请在允许使用此工具的世界中运行。
+纯客户端 Fabric Mod，使用 Java 25。在 [Releases](https://github.com/TheHardDiamond/Storage-Encoder/releases) 按游戏版本选择**一个** JAR，放进该实例的 `mods` 目录，同时安装对应的 Fabric API。无需 Servux。请在允许使用此工具的世界中运行。
+
+| Minecraft Java | 文件名后缀（从 1.4.1 起） | 最低 Fabric Loader | 构建使用的 Fabric API |
+| --- | --- | --- | --- |
+| 26.3（主版本） | `-mc26.3.jar` | 0.19.5 | 0.161.0+26.3 |
+| 26.4 | `-mc26.4.jar` | 0.20.1 | 0.169.4+26.4 |
+
+1.4.0 及更早的安装包仅适用于 26.3。升级时移除旧 JAR，保留配置。两个构建使用相同的 Mod ID 和配置格式。
 
 从 WaterSort 或 Storage Encoder 1.3.0 及更早版本升级时，请先移除旧版 JAR。新版 Mod ID 为 `storage_encoder`，不能与 `watersort` 同时加载。首次进入对应世界时会验证并导入 `config/watersort/` 下的旧配置，保留原文件。新目录已有配置时优先使用新配置。旧键位会在新键位未设置时沿用。坐垫和红树根所在段如果已扫描过，等附近实体加载后在“通道”页点“扫描附近”刷新。走动补扫只补未扫描的格子。
 
@@ -107,23 +114,31 @@ Minecraft Java 26.3 的纯客户端 Fabric Mod。使用 Java 25、Fabric Loader 
 
 ## 开发与验证
 
-使用 Java 25，在项目目录运行 `./gradlew build`（Windows 使用 `./gradlew.bat build`）。生成的模组位于 `build/libs/`。构建会执行 LogicTest、FillTest 和 FillerTest，覆盖编号、冲突、改绑撤销、原版单双箱、找零、清单、严格顺序、比较器目标和 A/B 分配。独立客户端测试使用 `./gradlew.bat runClient -Psmoke`，测试代码不会打入发布包。
+使用 Java 25，在项目目录运行以下命令。Windows 下把 `./gradlew` 换成 `./gradlew.bat`。
+
+```sh
+./gradlew build                           # 默认 26.3
+./gradlew build "-PmcVersion=26.4"
+./gradlew runClient -Psmoke "-PmcVersion=26.4"
+```
+
+两个版本共用源码，分别输出到 `build/mc26.3/libs/` 和 `build/mc26.4/libs/`。构建会执行 LogicTest、FillTest 和 FillerTest，覆盖编号、冲突、改绑撤销、原版单双箱、找零、清单、严格顺序、比较器目标和 A/B 分配。独立客户端测试使用各版本自己的测试目录，省略 `-PmcVersion` 可测试 26.3。测试代码不会打入发布包。
 
 ## 用 Git 标签发布
 
-先提交要发布的改动，并确认 `git log -1 --oneline` 显示目标提交。以下命令以 `v1.4.0` 为例，每次发布使用一个尚未使用的版本号。
+先提交要发布的改动，并确认 `git log -1 --oneline` 显示目标提交。以下命令以 `v1.4.1` 为例，每次发布使用一个尚未使用的版本号。
 
 ```sh
 git push origin main
-git tag -a v1.4.0 -m "Storage Encoder 1.4.0"
-git push origin v1.4.0
+git tag -a v1.4.1 -m "Storage Encoder 1.4.1"
+git push origin v1.4.1
 ```
 
 标签默认指向当前提交，不包含未提交的文件。推送标签后，[Release 工作流](https://github.com/TheHardDiamond/Storage-Encoder/actions/workflows/release.yml) 会构建该标签指向的代码。仅新建并推送 `v主版本.次版本.修订号` 形式的标签触发发布。单独推送分支、移动或删除标签都不会发布。
 
-版本号由标签提供，示例会把 `1.4.0` 写入 `fabric.mod.json` 并上传 `storage-encoder-1.4.0.jar`。工作流先运行逻辑测试和 `verifyModJar`，检查生产类、资源和客户端入口。测试失败或发现测试代码时停止发布。已有同名 Release 时会补传缺少的 JAR，遇到同名但内容不同的文件会停止。
+一个标签对应一个 Release。示例会把 `1.4.1` 写入两份 `fabric.mod.json`，分别限定游戏版本，上传 `storage-encoder-1.4.1-mc26.3.jar` 和 `storage-encoder-1.4.1-mc26.4.jar`。两个版本都要通过逻辑测试和 `verifyModJar`，检查生产类、资源、游戏版本和客户端入口。测试失败或发现测试代码时停止发布。已有同名 Release 时会补传缺少的 JAR，遇到同名但内容不同的文件会停止。
 
-在 Actions → Release → Run workflow 输入预览标签可以只构建和校验。手动试跑会保留短期构建产物，不会创建 Git 标签或 Release。本地可用 `./gradlew build "-PreleaseVersion=1.4.0"` 检查指定版本。
+在 Actions → Release → Run workflow 输入预览标签可以只构建和校验。手动试跑会保留短期构建产物，不会创建 Git 标签或 Release。本地可用 `./gradlew build "-PreleaseVersion=1.4.1" "-PmcVersion=26.4"` 检查指定版本。
 
 ## 许可证
 

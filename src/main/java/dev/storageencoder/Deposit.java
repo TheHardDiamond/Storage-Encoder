@@ -1,7 +1,7 @@
 package dev.storageencoder;
 
 import java.util.List;
-import net.fabricmc.fabric.api.client.screen.v1.*;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
@@ -77,7 +77,7 @@ final class Deposit {
                 withdraw.active=false;
             }
         }).bounds(x,y+119,w,18).build());
-        ScreenEvents.afterExtract(screen).register((s,g,mx,my,d)->{
+        GuiCompat.afterExtract(screen,(g,mx,my)->{
             g.fill(x,y-3,x+w,y+71,0xce101923);
             g.item(wanted,x+2,y);
             String boxLabel=kind.name+(paired ? target.letter():"");

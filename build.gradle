@@ -1,19 +1,30 @@
+import java.util.regex.Matcher
+import java.util.regex.Pattern
+
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.17.21'
+    id 'net.fabricmc.fabric-loom' version '1.20.2'
 }
 
-version = providers.gradleProperty('releaseVersion').getOrElse('1.4.0')
+version = providers.gradleProperty('releaseVersion').getOrElse('1.4.1')
 if (!(version ==~ /[0-9]+\.[0-9]+\.[0-9]+/)) {
     throw new GradleException('releaseVersion must have the form X.Y.Z')
 }
 group = 'dev.storageencoder'
 
+def mcVersion = providers.gradleProperty('mcVersion').getOrElse('26.3')
+def target = [
+    '26.3': [loader: '0.19.5', api: '0.161.0+26.3'],
+    '26.4': [loader: '0.20.1', api: '0.169.4+26.4']
+][mcVersion]
+if (target == null) throw new GradleException("Unsupported Minecraft version: $mcVersion")
+layout.buildDirectory = file("build/mc${mcVersion}")
+
 repositories { mavenCentral() }
 
 dependencies {
-    minecraft 'com.mojang:minecraft:26.3'
-    implementation 'net.fabricmc:fabric-loader:0.19.5'
-    implementation 'net.fabricmc.fabric-api:fabric-api:0.161.0+26.3'
+    minecraft "com.mojang:minecraft:$mcVersion"
+    implementation "net.fabricmc:fabric-loader:${target.loader}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${target.api}"
 }
 
 java {
@@ -25,9 +36,14 @@ def smoke = project.hasProperty('smoke')
 processResources {
     inputs.property('version', modVersion)
     inputs.property('smoke', smoke)
-    filesMatching('fabric.mod.json') { expand(version: modVersion) }
+    inputs.property('mcVersion', mcVersion)
+    inputs.property('loaderVersion', target.loader)
+    filesMatching('fabric.mod.json') {
+        expand(version: modVersion, mcVersion: mcVersion, loaderVersion: target.loader)
+    }
 }
 tasks.named('jar') {
+    archiveClassifier = "mc${mcVersion}"
     from('LICENSE')
     if (smoke) {
         doFirst { throw new GradleException('Smoke tests are for runClient only. Build without -Psmoke.') }
@@ -45,9 +61,11 @@ test {
 }
 
 // A release must match the production sources and resources, even after a smoke run.
-def production = file('src/main/java').toPath()
-def classesAllowed = fileTree('src/main/java').matching { include '**/*.java' }.files.collect {
-    production.relativize(it.toPath()).toString().replace(File.separator, '/').replaceFirst(/\.java$/, '')
+sourceSets.main.java.srcDir "src/mc${mcVersion}/java"
+def classesAllowed = sourceSets.main.java.srcDirs.collectMany { dir ->
+    fileTree(dir).matching { include '**/*.java' }.files.collect {
+        dir.toPath().relativize(it.toPath()).toString().replace(File.separator, '/').replaceFirst(/\.java$/, '')
+    }
 } as Set
 def modJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
 tasks.register('verifyModJar') {
@@ -72,9 +90,11 @@ tasks.register('verifyModJar') {
             def json = zip.getInputStream(zip.getEntry('fabric.mod.json')).getText('UTF-8')
             def meta = new groovy.json.JsonSlurper().parseText(json)
             if (meta.version != modVersion || meta.id != 'storage_encoder' ||
+                    meta.depends.minecraft != mcVersion || meta.depends.fabricloader != ">=" + target.loader ||
                     meta.entrypoints != [client: ['dev.storageencoder.StorageEncoder']] ||
                     meta.mixins != ['storage_encoder.mixins.json'] ||
                     !entries.contains('dev/storageencoder/StorageEncoder.class') ||
+                    !entries.contains('dev/storageencoder/GuiCompat.class') ||
                     !entries.contains('dev/storageencoder/mixin/SyncMixin.class')) {
                 throw new GradleException('Invalid production metadata or entrypoints')
             }
@@ -92,14 +112,15 @@ if (smoke) {
     }
     loom.runs.client {
         vmArg '-Dfabric.client.gametest'
-        runDir 'build/gametest'
+        runDir "build/mc${mcVersion}/gametest"
     }
-    tasks.named('runClient') {
-        if (project.hasProperty('assetsPath')) {
+    def assetsPath = providers.gradleProperty('assetsPath').orNull
+    if (assetsPath != null) {
+        def config = file('.gradle/loom-cache/launch.cfg')
+        tasks.named('runClient') {
             doFirst {
-                def config = file('.gradle/loom-cache/launch.cfg')
-                config.text = config.text.replace('26.3-34','34')
-                config.text = config.text.replaceAll(/(?m)^(\s*)[^\r\n]*[\\\/]fabric-loom[\\\/]assets\s*$/, '$1' + project.assetsPath)
+                config.text = config.text.replaceAll(/(?m)^(\s*)/ + Pattern.quote(mcVersion) + '-([0-9]+)$', '$1$2')
+                config.text = config.text.replaceAll(/(?m)^(\s*)[^\r\n]*[\\\/]fabric-loom[\\\/]assets\s*$/, '$1' + Matcher.quoteReplacement(assetsPath))
             }
         }
     }

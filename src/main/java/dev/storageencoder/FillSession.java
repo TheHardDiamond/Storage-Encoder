@@ -1,7 +1,7 @@
 package dev.storageencoder;
 
 import java.util.*;
-import net.fabricmc.fabric.api.client.screen.v1.*;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
@@ -47,7 +47,7 @@ final class FillSession {
         preview=Math.min(preview,(box.slots()-1)/perPage);
         Button flip=Button.builder(Component.literal("下一页"),b->preview=(preview+1)%((box.slots()-1)/perPage+1))
                 .bounds(left,y+163,w,18).build();
-        flip.visible=false;
+        GuiCompat.visible(flip,false);
         Screens.getWidgets(screen).add(flip);
         fill=Button.builder(Component.literal("填充本箱"),b->begin()).bounds(x,y+69,w,20).build();
         auto=Button.builder(Component.empty(),b->{
@@ -61,9 +61,9 @@ final class FillSession {
                 Button.builder(Component.literal("停止填充"),b->halt("已停止，重新开箱可继续核对"))
                         .bounds(x,y+115,w,19).build()));
         buttons();
-        ScreenEvents.afterExtract(screen).register((s,g,mx,my,d)->{
+        GuiCompat.afterExtract(screen,(g,mx,my)->{
             boolean show=plan!=null && plan.target.size()==box.slots() && issues()==0;
-            flip.visible=show && perPage<box.slots();
+            GuiCompat.visible(flip,show && perPage<box.slots());
             if (show) {
                 int start=preview*perPage;
                 int end=Math.min(start+perPage,box.slots());
@@ -108,7 +108,8 @@ final class FillSession {
     int issues() { return plan==null ? 0 : plan.problems.size(); }
     void buttons() {
         page=Math.clamp(page,0,Math.max(0,issues()-1));
-        prev.visible=next.visible=issues()>1;
+        GuiCompat.visible(prev,issues()>1);
+        GuiCompat.visible(next,issues()>1);
         prev.active=page>0;
         next.active=page+1<issues();
         fill.active=!halted && !running && !finished && !steps.isEmpty() && issues()==0;
