@@ -17,7 +17,9 @@ def target = [
     '26.4': [loader: '0.20.1', api: '0.169.4+26.4']
 ][mcVersion]
 if (target == null) throw new GradleException("Unsupported Minecraft version: $mcVersion")
-layout.buildDirectory = file("build/mc${mcVersion}")
+// Keep test-only classes and the modified Fabric entrypoint out of incremental production builds.
+def smoke = project.hasProperty('smoke')
+layout.buildDirectory = file(smoke ? "build/smoke/mc${mcVersion}" : "build/mc${mcVersion}")
 
 repositories { mavenCentral() }
 
@@ -32,7 +34,6 @@ java {
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 def modVersion = version.toString()
-def smoke = project.hasProperty('smoke')
 processResources {
     inputs.property('version', modVersion)
     inputs.property('smoke', smoke)
@@ -45,6 +46,7 @@ processResources {
 tasks.named('jar') {
     archiveClassifier = "mc${mcVersion}"
     from('LICENSE')
+    exclude 'dev/storageencoder/Smoke*.class'
     if (smoke) {
         doFirst { throw new GradleException('Smoke tests are for runClient only. Build without -Psmoke.') }
     }
