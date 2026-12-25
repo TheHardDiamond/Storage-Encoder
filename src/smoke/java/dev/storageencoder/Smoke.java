@@ -48,6 +48,11 @@ public final class Smoke implements FabricClientGameTest {
             var splitChest=p.west(2).south(3);
             var potBlocks=BuiltInRegistries.BLOCK.stream().filter(FlowerPotBlock.class::isInstance).toList();
             var garden=p.west(8).south(5).above(7);
+            var dry=p.east(4).south(6).above(19);
+            var dead=java.util.List.of(Blocks.DEAD_TUBE_CORAL,Blocks.DEAD_BRAIN_CORAL,Blocks.DEAD_BUBBLE_CORAL,
+                    Blocks.DEAD_FIRE_CORAL,Blocks.DEAD_HORN_CORAL,Blocks.DEAD_TUBE_CORAL_FAN,Blocks.DEAD_BRAIN_CORAL_FAN,
+                    Blocks.DEAD_BUBBLE_CORAL_FAN,Blocks.DEAD_FIRE_CORAL_FAN,Blocks.DEAD_HORN_CORAL_FAN,Blocks.DEAD_HORN_CORAL_FAN);
+            var far=p.east(40).above(5);
             game.getServer().runOnServer(server->{
                 game.getConnection().getServerPlayer().setGameMode(net.minecraft.world.level.GameType.CREATIVE);
                 var level=server.overworld();
@@ -128,6 +133,16 @@ public final class Smoke implements FabricClientGameTest {
                     if (!level.addFreshEntity(seat)) throw new AssertionError("Cushion spawn failed");
                 }
                 var corals=first.east(3);
+                for (int i=0;i<dead.size();i++) {
+                    var support=dry.north(i);
+                    level.setBlockAndUpdate(support,Blocks.CALCITE.defaultBlockState());
+                    level.setBlockAndUpdate(support.above(),dead.get(i).defaultBlockState()
+                            .setValue(BlockStateProperties.WATERLOGGED,false));
+                }
+                level.setBlockAndUpdate(far.west(2),Blocks.STONE.defaultBlockState());
+                level.setBlockAndUpdate(far,Blocks.CALCITE.defaultBlockState());
+                level.setBlockAndUpdate(far.above(),Blocks.DEAD_FIRE_CORAL_FAN.defaultBlockState()
+                        .setValue(BlockStateProperties.WATERLOGGED,false));
                 var roots=first.east(5);
                 for (int i=0;i<5;i++) {
                     level.setBlockAndUpdate(roots.north(i),Blocks.MANGROVE_ROOTS.defaultBlockState()
@@ -839,6 +854,70 @@ public final class Smoke implements FabricClientGameTest {
                 if (total!=494 || full!=2 || units!=54) throw new AssertionError("Server custom filler mismatch "+total+" "+full+" "+units);
             });
             close(test);
+            // Simulate a fully cached world from before dead coral was recognized.
+            var nearby=new Lane(false,1,new Line(WorldIO.point(dry),WorldIO.point(dry.north(dead.size()-1))));
+            var distant=new Lane(true,1,new Line(WorldIO.point(far),WorldIO.point(far)));
+            var stale=new Sample(null,null,0,"old scan");
+            test.runOnClient(mc->{
+                mod.cancel();
+                mod.tab=1;
+                mod.model().lanes.clear();
+                mod.model().reverseNumbers=false;
+                mod.model().lanes.put("L1",nearby);
+                mod.model().lanes.put("R1",distant);
+                java.util.Collections.fill(nearby.raw,stale);
+                nearby.raw.set(0,null);
+                distant.raw.set(0,stale);
+                mod.model().progress.put("R1/0",7);
+                mc.gui.setScreen(new Panel(mod));
+            });
+            test.takeScreenshot("walk");
+            test.runOnClient(mc->{
+                press((Panel)mc.gui.screen(),"走动补扫");
+                if (mod.mode!=StorageEncoder.Mode.NONE || !nearby.ready() || nearby.raw.get(1)!=stale)
+                    throw new AssertionError("Gap scan overwrote an old reading");
+                mc.gui.setScreen(new Panel(mod));
+                press((Panel)mc.gui.screen(),"走动重扫");
+            });
+            test.waitTicks(23);
+            test.runOnClient(mc->{
+                if (mod.mode!=StorageEncoder.Mode.RESCAN || !mod.coverage().contains("11 / 12")
+                        || distant.raw.getFirst()!=stale || !mod.model().progress.containsKey("R1/0"))
+                    throw new AssertionError("Wrong walking coverage "+mod.coverage());
+                var entries=mod.model().entries();
+                if (entries.size()!=12) throw new AssertionError("Collapsed dead coral "+entries);
+                var hit=mc.hitResult;
+                try {
+                    for (int i=0;i<dead.size();i++) {
+                        var e=entries.get(i);
+                        if (e.index()!=i || e.sample().issue()!=null || mod.world.stack(e.sample()).getItem()!=dead.get(i).asItem())
+                            throw new AssertionError("Dead coral "+i+" "+e);
+                        var top=dry.north(i).above();
+                        mc.hitResult=new BlockHitResult(Vec3.atCenterOf(top),Direction.UP,top,false);
+                        if (!mod.world.aim().equals(nearby.line.at(i))) throw new AssertionError("Coral endpoint "+i);
+                    }
+                } finally { mc.hitResult=hit; }
+            });
+            test.getInput().pressKey(mod.stopKey);
+            test.waitTicks(3);
+            test.runOnClient(mc->{
+                if (mod.mode!=StorageEncoder.Mode.NONE) throw new AssertionError("Walking rescan did not stop");
+                nearby.raw.set(0,stale);
+                mod.startWalk(true);
+                if (nearby.raw.getFirst()==stale) throw new AssertionError("New pass reused visited cells");
+            });
+            game.getServer().runOnServer(server->game.getConnection().getServerPlayer()
+                    .teleportTo(far.getX()-1.5,far.getY()+1,far.getZ()+0.5));
+            test.waitTicks(45);
+            test.runOnClient(mc->{
+                if (mod.mode!=StorageEncoder.Mode.NONE || mod.model().progress.containsKey("R1/0")
+                        || mod.world.stack(distant.raw.getFirst()).getItem()!=Items.DEAD_FIRE_CORAL_FAN)
+                    throw new AssertionError("Moving into range failed "+mod.message+" "+distant.raw);
+                try {
+                    if (!new WorldIO(mc).model.lanes.get("R1").raw.equals(distant.raw))
+                        throw new AssertionError("Rescan not persisted");
+                } catch (java.io.IOException ex) { throw new AssertionError(ex); }
+            });
         }
     }
 }

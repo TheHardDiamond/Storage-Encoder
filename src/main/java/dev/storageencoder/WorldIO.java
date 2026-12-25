@@ -85,6 +85,7 @@ final class WorldIO {
     private static boolean onTop(BlockState state) {
         Block block=state.getBlock();
         return block instanceof FlowerPotBlock || block instanceof BasePressurePlateBlock
+                || block instanceof BaseCoralPlantTypeBlock && !(block instanceof BaseCoralWallFanBlock)
                 || block instanceof ChainBlock && state.getValue(BlockStateProperties.AXIS).isHorizontal();
     }
 
@@ -246,8 +247,12 @@ final class WorldIO {
 
     // Accumulate only nearby cells. Long rows can cross entity tracking or chunk boundaries.
     int scan(Lane lane, boolean refresh) {
+        return scan(lane,refresh,null);
+    }
+    int scan(Lane lane, boolean refresh, BitSet visited) {
         int changed=0;
         for (int i=0;i<lane.raw.size();i++) {
+            if (visited!=null && visited.get(i)) continue;
             if (!refresh && lane.raw.get(i)!=null) continue;
             Point p=lane.line.at(i);
             BlockPos at=pos(p);
@@ -255,6 +260,8 @@ final class WorldIO {
                     !level.isLoaded(at.offset(-1,0,-1)) || !level.isLoaded(at.offset(1,0,1)) ||
                     !level.isLoaded(at.offset(1,0,-1)) || !level.isLoaded(at.offset(-1,0,1))) continue;
             Sample next=read(p);
+            // An unchanged reading also counts, but distant or unloaded cells do not.
+            if (visited!=null) visited.set(i);
             if (!next.equals(lane.raw.get(i))) {
                 decoded.remove(lane.raw.set(i,next));
                 changed++;

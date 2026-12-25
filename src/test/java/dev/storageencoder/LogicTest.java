@@ -226,6 +226,13 @@ public final class LogicTest {
         for (Block block:net.minecraft.core.registries.BuiltInRegistries.BLOCK) {
             var state=block.defaultBlockState();
             var support=WorldIO.backing(state);
+            if (block instanceof BaseCoralPlantTypeBlock) {
+                for (var variant:block.getStateDefinition().getPossibleStates()) {
+                    Direction expected=block instanceof BaseCoralWallFanBlock
+                            ? variant.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite() : Direction.DOWN;
+                    check(WorldIO.backing(variant)==expected);
+                }
+            }
             if (block instanceof FlowerPotBlock || block instanceof BasePressurePlateBlock) check(support==Direction.DOWN);
             if (block instanceof BasePressurePlateBlock || block instanceof ButtonBlock) {
                 for (var variant:block.getStateDefinition().getPossibleStates()) {

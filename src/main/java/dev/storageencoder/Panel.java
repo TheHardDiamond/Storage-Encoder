@@ -172,14 +172,12 @@ final class Panel extends GuiCompat {
         label(side(mod.right)+mod.number+" 道   "+(lane==null?"未定义":lane.line.start()+" → "+lane.line.end()),2,79,TEXT);
         label(lane==null?"沿水平 X 或 Z 轴，起点算第 1 个":
                 "长度 "+lane.raw.size()+" 格 · 待扫描 "+Collections.frequency(lane.raw,null)+" 格",2,94,MUTED);
-        button(0,111,w/3-2,"扫描附近",()->{
+        button(0,111,w/4-2,"扫描附近",()->{
             mod.cancel();mod.scan(true);refresh();
         });
-        button(w/3,111,w/3-2,"走动补扫",()->{
-            if (data.lanes.isEmpty()) throw new IllegalArgumentException("请先定义通道");
-            mod.cancel();mod.walking=true;onClose();
-        });
-        button(2*w/3,111,w/3-2,removing?"确定删除":"删除本条",()->{
+        button(w/4,111,w/4-2,"走动补扫",()->{mod.startWalk(false);onClose();});
+        button(w/2,111,w/4-2,"走动重扫",()->{mod.startWalk(true);onClose();});
+        button(3*w/4,111,w/4-2,removing?"确定删除":"删除本条",()->{
             if (!removing) {removing=true;refresh();return;}
             mod.cancel();data.lanes.remove(id);data.progress.keySet().removeIf(k->k.startsWith(id+"/"));
             mod.save();removing=false;refresh();
@@ -187,7 +185,7 @@ final class Panel extends GuiCompat {
         label(mod.coverage()+"   ·   扫描半径 32 格",2,143,ACCENT);
         label("连续标记时按 "+mod.mark.getTranslatedKeyMessage().getString()+" 依次记录两端，通道号自动递增",2,160,TEXT);
         label("壁挂展品标背板，坐垫和珊瑚标基座，悬挂牌和活板门标上方支撑。",2,177,MUTED);
-        label("长通道请走动补扫。连续占位隐藏，原编号不变。",2,193,MUTED);
+        label("补扫只补空缺，重扫覆盖沿途旧记录。两者扫完自动停止。",2,193,MUTED);
     }
     private void boxes() {
         sideButton();

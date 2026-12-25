@@ -34,7 +34,8 @@ public final class StorageEncoder implements ClientModInitializer {
     Fillers activeFillers;
     final Map<Kind,StockCheck> checks=new EnumMap<>(Kind.class);
     StockCheck check(Kind kind) { return checks.computeIfAbsent(kind,k->new StockCheck()); }
-    boolean auto,walking;
+    boolean auto;
+    private final Map<Lane,BitSet> visited=new IdentityHashMap<>();
     Deposit deposit;
     FillSession bulk;
     boolean autoFill;
@@ -47,7 +48,8 @@ public final class StorageEncoder implements ClientModInitializer {
     boolean right;
     int part;
     Point start;
-    enum Mode { NONE, LINES, BOXES, ORDERED }
+    enum Mode { NONE, LINES, BOXES, ORDERED, FILL_GAPS, RESCAN }
+    private boolean walking() { return mode==Mode.FILL_GAPS || mode==Mode.RESCAN; }
     List<Address> order=List.of();
     int cursor;
     Mode mode=Mode.NONE;
@@ -80,7 +82,7 @@ public final class StorageEncoder implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         GuiCompat.registerHud(Identifier.fromNamespaceAndPath(ID,"targets"),this::hud);
         UseBlockCallback.EVENT.register((player,level,hand,hit)->{
-            if (world!=null && world.level==level && player==world.mc.player && !model().hidden && mode==Mode.NONE && !walking) {
+            if (world!=null && world.level==level && player==world.mc.player && !model().hidden && mode==Mode.NONE) {
                 pending=null;
                 Point p=point(hit.getBlockPos());
                 if (active==null) {
@@ -157,7 +159,7 @@ public final class StorageEncoder implements ClientModInitializer {
         order=List.of();
         cursor=0;
         pending=start=null;
-        walking=false;
+        visited.clear();
         deposit=null;
         bulk=null;
         recent.clear();
@@ -265,20 +267,35 @@ public final class StorageEncoder implements ClientModInitializer {
         boxNumber+=count;
         save();
     }
+    void startWalk(boolean refresh) {
+        if (model().lanes.isEmpty()) throw new IllegalArgumentException("请先定义通道");
+        cancel();
+        mode=refresh ? Mode.RESCAN : Mode.FILL_GAPS;
+        ticks=0;
+        scan(refresh);
+    }
     void scan(boolean refresh) {
         int changed=0;
-        for (Lane l:model().lanes.values()) changed+=world.scan(l,refresh);
-        if (changed>0) save();
+        boolean complete=true;
+        for (Lane l:model().lanes.values()) {
+            BitSet seen=mode==Mode.RESCAN ? visited.computeIfAbsent(l,k->new BitSet(k.raw.size())) : null;
+            changed+=world.scan(l,refresh,seen);
+            complete &= seen==null ? l.ready() : seen.cardinality()==l.raw.size();
+        }
         if (refresh || changed>0) message="更新 "+changed+" 格 · "+coverage();
-        if (walking && model().lanes.values().stream().allMatch(Lane::ready)) stop("全部通道已扫描");
+        if (changed>0) save();
+        if (walking() && complete) stop(mode==Mode.RESCAN ? "全部通道已重扫" : "全部通道已扫描");
     }
     String coverage() {
         int n=0,total=0;
         for (Lane l:model().lanes.values()) {
             total+=l.raw.size();
-            n+=l.raw.size()-Collections.frequency(l.raw,null);
+            if (mode==Mode.RESCAN) {
+                BitSet seen=visited.get(l);
+                if (seen!=null) n+=seen.cardinality();
+            } else n+=l.raw.size()-Collections.frequency(l.raw,null);
         }
-        return "已扫描 "+n+" / "+total+" 格";
+        return (mode==Mode.RESCAN ? "本轮重扫 " : "已扫描 ")+n+" / "+total+" 格";
     }
 
     private void tick(Minecraft mc) {
@@ -327,7 +344,7 @@ public final class StorageEncoder implements ClientModInitializer {
         }
         try {
             while (mark.consumeClick()) if (mc.gui.screen()==null) markNext();
-            if (walking && ++ticks%20==0) scan(false);
+            if (walking() && ++ticks%20==0) scan(mode==Mode.RESCAN);
         } catch (RuntimeException e) { tell(e.getMessage()); }
         if (model().highlight && mc.gui.screen()==null) drawTargets();
     }
@@ -358,12 +375,13 @@ public final class StorageEncoder implements ClientModInitializer {
         var font=world.mc.font;
         if (active==null) {
             String msg=switch(mode) {
-                case NONE -> walking ? coverage()+" · 沿通道行走" : autoFill?"自动填箱已开启":"";
+                case NONE -> autoFill?"自动填箱已开启":"";
+                case FILL_GAPS, RESCAN -> coverage()+" · 沿通道行走";
                 case LINES -> side(right)+number+" 道 · 记录"+(start==null?"起点":"终点");
                 case BOXES -> currentLabel()+" · 标记箱子";
                 case ORDERED -> (cursor+1)+"/"+order.size()+"  下一箱  "+currentLabel();
             };
-            if (!msg.isEmpty()) g.text(font,msg+"　"+(mode==Mode.NONE?"":mark.getTranslatedKeyMessage().getString()+" 标记 / ")
+            if (!msg.isEmpty()) g.text(font,msg+"　"+(mode==Mode.NONE || walking()?"":mark.getTranslatedKeyMessage().getString()+" 标记 / ")
                     +stopKey.getTranslatedKeyMessage().getString()+" 停止",7,7,0xff92ffe4);
             return;
         }
