@@ -44,8 +44,7 @@ final class FillSession {
         int x=width/2+90,y=height/2-80,w=Math.min(112,width-x-2);
         int cols=Math.max(1,(w-4)/18),perPage=cols*8;
         int left=width/2-90-w;
-        preview=Math.min(preview,(box.slots()-1)/perPage);
-        Button flip=Button.builder(Component.literal("下一页"),b->preview=(preview+1)%((box.slots()-1)/perPage+1))
+        Button flip=Button.builder(Component.literal("下一页"),b->preview=(preview+1)%previewPages(perPage))
                 .bounds(left,y+163,w,18).build();
         GuiCompat.visible(flip,false);
         Screens.getWidgets(screen).add(flip);
@@ -62,24 +61,31 @@ final class FillSession {
                         .bounds(x,y+115,w,19).build()));
         buttons();
         GuiCompat.afterExtract(screen,(g,mx,my)->{
-            boolean show=plan!=null && plan.target.size()==box.slots() && issues()==0;
-            GuiCompat.visible(flip,show && perPage<box.slots());
-            if (show) {
+            boolean inspect=inspectOnly();
+            int size=previewSize();
+            int pages=previewPages(perPage);
+            preview=Math.min(preview,pages-1);
+            GuiCompat.visible(flip,size>perPage);
+            if (plan!=null) {
                 int start=preview*perPage;
-                int end=Math.min(start+perPage,box.slots());
+                int end=Math.min(start+perPage,size);
                 int x0=left+(w-cols*18)/2;
                 g.fill(left,y-4,left+w,y+16+18*((end-start+cols-1)/cols),0xea111c26);
-                g.text(mc.font,"目标 "+(start+1)+"–"+end,left+2,y+1,0xff7be6ca);
+                String header=inspect ? (series.size()>1?"跨箱识别 ":"已识别 ")+size+" 种" : "目标 "+(start+1)+"–"+end;
+                if (inspect && pages>1) header+="  "+(preview+1)+"/"+pages;
+                g.text(mc.font,mc.font.plainSubstrByWidth(header,w-4),left+2,y+1,inspect?0xff8fcfff:0xff7be6ca);
                 for (int i=start;i<end;i++) {
-                    var item=plan.target.get(i);
+                    var item=inspect ? plan.products.get(i).stack() : plan.target.get(i);
                     int px=x0+18*((i-start)%cols),py=y+14+18*((i-start)/cols);
-                    boolean ok=ItemStack.matches(item,menu.getSlot(i).getItem());
-                    g.fill(px,py,px+17,py+17,item.isEmpty()?0xff263440:ok?0xff22544a:0xff77572e);
+                    boolean ok=!inspect && ItemStack.matches(item,menu.getSlot(i).getItem());
+                    g.fill(px,py,px+17,py+17,inspect?0xff244665:item.isEmpty()?0xff263440:ok?0xff22544a:0xff77572e);
                     if (!item.isEmpty()) {
                         g.item(item,px,py);
-                        if (mx>=px && mx<px+17 && my>=py && my<py+17)
-                            g.setTooltipForNextFrame(mc.font,Component.literal("第 "+(i+1)+" 格  "+item.getHoverName().getString()
+                        if (mx>=px && mx<px+17 && my>=py && my<py+17) {
+                            if (inspect) g.setComponentTooltipForNextFrame(mc.font,productTooltip(i),mx,my);
+                            else g.setTooltipForNextFrame(mc.font,Component.literal("第 "+(i+1)+" 格  "+item.getHoverName().getString()
                                     +" ×"+item.getCount()+(ok?"  已符合":"  待填充")),mx,my);
+                        }
                     }
                 }
             }
@@ -89,12 +95,13 @@ final class FillSession {
             g.text(f,side(right)+addr.limit()+" 堆叠",x+3,y+2,0xff7be6ca);
             g.text(f,title.substring(title.indexOf("·")+2),x+3,y+15,0xffeef3f8);
             g.text(f,mod.model().looseOrder?"原位补缺":"严格顺序",x+3,y+28,0xffb5c4d1);
-            if (plan!=null && plan.problems.isEmpty()) {
+            if (halted) g.text(f,"已停止",x+3,y+44,0xffff9077);
+            else if (plan!=null && plan.problems.isEmpty()) {
                 g.text(f,"待补 "+plan.missing+" 种",x+3,y+41,0xffeef3f8);
                 g.text(f,"占位 "+plan.markers,x+3,y+54,0xffffda82);
             } else if (issues()>0) g.text(f,"异常 "+issues()+" 项",x+3,y+44,0xffff9077);
             String line=status;
-            if (issues()>0) {
+            if (!halted && issues()>0) {
                 var issue=plan.problems.get(page);
                 line=(page+1)+"/"+issues()+"  "+issue.text();
                 if (!issue.icon().isEmpty()) g.item(issue.icon(),x+w/2-8,y+163);
@@ -105,11 +112,28 @@ final class FillSession {
                     issues()>0 || halted ? 0xffff987d : 0xffa0f6dd);
         });
     }
+    // A blocked plan has no reliable slot assignments. Never use the catalog index as a slot.
+    boolean inspectOnly() { return plan!=null && (halted || issues()>0 || plan.target.size()!=box.slots()); }
+    int previewSize() { return plan==null ? 0 : inspectOnly() ? plan.products.size() : plan.target.size(); }
+    int previewPages(int perPage) { return Math.max(1,(previewSize()+perPage-1)/perPage); }
+    List<Component> productTooltip(int index) {
+        var product=plan.products.get(index);
+        var origins=product.entries();
+        String source=origins.getFirst().label()+(origins.size()>1?" 等 "+origins.size()+" 处":"");
+        int have=0;
+        for (int slot=0;slot<menu.getContainer().getContainerSize();slot++) {
+            var actual=menu.getSlot(slot).getItem();
+            if (Slots.matches(actual,product.stack())) have+=actual.getCount();
+        }
+        return List.of(product.stack().getHoverName(),Component.literal(source),
+                Component.literal("本箱 "+have+" 个 · 每种设定 "+product.stack().getCount()+" 个"),
+                Component.literal("仅预览识别结果"));
+    }
     int issues() { return plan==null ? 0 : plan.problems.size(); }
     void buttons() {
         page=Math.clamp(page,0,Math.max(0,issues()-1));
-        GuiCompat.visible(prev,issues()>1);
-        GuiCompat.visible(next,issues()>1);
+        GuiCompat.visible(prev,!halted && issues()>1);
+        GuiCompat.visible(next,!halted && issues()>1);
         prev.active=page>0;
         next.active=page+1<issues();
         fill.active=!halted && !running && !finished && !steps.isEmpty() && issues()==0;
@@ -182,7 +206,7 @@ final class FillSession {
         mod.autoFill=false;
         mod.recent.remove(key);
         status=message;
-        plan=null;
+        steps=List.of();
         buttons();
         mod.tell(message);
     }

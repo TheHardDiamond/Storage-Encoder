@@ -59,10 +59,10 @@ final class Model {
         int group() { return ordinalIndex()/10+1; }
         int slot() { return ordinalIndex()%10+1; }
         String label() { return lane.label()+" · "+group()+" 组 "+slot()+" 个"; }
-        Address address(Kind kind) {
-            int n = switch (kind) { case LANE -> lane.number; case GROUP -> group(); case SLOT -> slot(); };
-            return new Address(kind,n,sample.limit,false);
+        int number(Kind kind) {
+            return switch (kind) { case LANE -> lane.number; case GROUP -> group(); case SLOT -> slot(); };
         }
+        Address address(Kind kind) { return new Address(kind,number(kind),sample.limit,false); }
         String key(Kind kind) { return address(kind).key(lane.right); }
         String destination(Kind kind) { return address(kind).label(lane.right); }
         String id() { return laneKey(lane.right,lane.number)+"/"+index; }
@@ -153,14 +153,15 @@ final class Model {
     int expected(int limit) { return limit==16 ? expected16 : expected64; }
     boolean highlight=true, hidden=false, looseOrder=false;
     int count(int limit) { return limit==16 ? count16 : count64; }
-    List<Entry> entries() {
+    List<Entry> entries() { return entries(false); }
+    List<Entry> entries(boolean includePartial) {
         List<Entry> out=new ArrayList<>();
-        lanes.values().stream().filter(Lane::ready)
+        lanes.values().stream().filter(l->includePartial || l.ready())
                 .sorted(Comparator.comparing((Lane l)->l.right).thenComparingInt(l->l.number))
                 .forEach(l->{
                     for (int n=0;n<l.raw.size();n++) {
                         int i=reverseNumbers?l.raw.size()-1-n:n;
-                        if (!placeholder(l.raw,i)) out.add(new Entry(l,i,l.raw.get(i),reverseNumbers));
+                        if (l.raw.get(i)!=null && !placeholder(l.raw,i)) out.add(new Entry(l,i,l.raw.get(i),reverseNumbers));
                     }
                 });
         return out;

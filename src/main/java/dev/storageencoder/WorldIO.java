@@ -19,6 +19,7 @@ import net.minecraft.world.level.block.CoralBlock;
 import net.minecraft.world.level.block.CoralFanBlock;
 import net.minecraft.world.level.block.CoralPlantBlock;
 import net.minecraft.world.level.block.CoralWallFanBlock;
+import net.minecraft.world.level.block.HangingSignBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.MangroveRootsBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -90,8 +91,12 @@ final class WorldIO {
             return point(anchor(cushion));
         if (mc.hitResult instanceof EntityHitResult e && e.getEntity() instanceof ItemFrame frame)
             return point(anchor(frame));
-        if (mc.hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK)
-            return point(hit.getBlockPos());
+        if (mc.hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK) {
+            BlockPos at=hit.getBlockPos();
+            if (level.getBlockState(at).getBlock() instanceof HangingSignBlock && !level.isEmptyBlock(at.above()))
+                at=at.above();
+            return point(at);
+        }
         throw new IllegalArgumentException("请先用准星对准方块或展示框");
     }
 
@@ -135,7 +140,9 @@ final class WorldIO {
         if (frames.size()>1) return new Sample(null,null,0,"多个展示框");
         List<Cushion> cushions=level.getEntitiesOfClass(Cushion.class,new AABB(at).expandTowards(0,1,0),
                 c -> c.isAlive() && anchor(c).equals(at));
-        if (cushions.size()>1 || !cushions.isEmpty() && !frames.isEmpty())
+        var below=level.getBlockState(at.below()).getBlock();
+        boolean hanging=!state.isAir() && !(state.getBlock() instanceof HangingSignBlock) && below instanceof HangingSignBlock;
+        if (frames.size()+cushions.size()+(hanging?1:0)>1)
             return new Sample(null,null,0,"同格多个展品");
         String block=null;
         ItemStack stack;
@@ -158,6 +165,10 @@ final class WorldIO {
         } else if (frames.size()==1) {
             stack=frames.getFirst().getItem();
             if (stack.isEmpty()) return new Sample(null,null,0,"空展示框");
+        } else if (hanging) {
+            // The support owns the index. Sign text and adjacent identical supports are irrelevant.
+            stack=new ItemStack(below);
+            if (stack.isEmpty()) return new Sample(null,null,0,"悬挂式告示牌无法选取");
         } else {
             if (state.isAir()) return new Sample(null,null,0,"空气 / 缺失");
             block=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();

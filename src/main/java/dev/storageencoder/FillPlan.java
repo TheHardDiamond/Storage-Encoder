@@ -42,16 +42,19 @@ final class FillPlan {
             if (a.kind()==Kind.LANE && (addr.kind()!=Kind.LANE || a.number()==addr.number())
                     && !data.lanes.containsKey(laneKey(right,a.number()))) error(side(right)+a.number()+" 道未定义");
         }
-        for (Entry e:data.entries()) {
-            if (e.lane().right!=right || e.address(addr.kind()).number()!=addr.number()) continue;
+        // Unfinished source lanes already block writes above. Keep their known items for inspection.
+        for (Entry e:data.entries(true)) {
+            // An empty frame or missing display has a position but no valid stack size.
+            if (e.lane().right!=right || e.number(addr.kind())!=addr.number()) continue;
             Sample s=e.sample();
             if (s.issue()!=null) { error(e.label()+" "+s.issue()); continue; }
             if (s.limit()!=addr.limit()) continue;
             ItemStack stack=decode.apply(s);
-            if (stack.isEmpty() || stack.getMaxStackSize()!=addr.limit() || marker(stack)) {
-                error(e.label()+" 物品无效或与计数物品冲突");
+            if (stack.isEmpty() || stack.getMaxStackSize()!=addr.limit()) {
+                error(e.label()+" 物品无效");
                 continue;
             }
+            if (marker(stack)) error(e.label()+" 与计数物品冲突");
             int idx=find(stack);
             if (idx<0) {
                 idx=products.size();

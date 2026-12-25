@@ -60,6 +60,8 @@ final class FillTest {
         var invalid=new FillPlan(model,group,false,items::get);
         invalid.layout(List.of(err));
         check(invalid.problems.size()==3);
+        check(invalid.target.isEmpty() && invalid.products.size()==2);
+        check(invalid.products.getFirst().entries().size()==2 && invalid.products.getFirst().stack().getCount()==3);
         reject(()->invalid.prepare(first));
         model.looseOrder=true;
         err.set(2,ItemStack.EMPTY);
@@ -118,7 +120,16 @@ final class FillTest {
         three.layout(List.of(one,two,empty(27)));
         check(three.problems.isEmpty() && three.needs<0 && three.target.getFirst().getItem()==Items.SAND);
         l.raw.set(3,null);
-        check(!new FillPlan(model,group,false,items::get).problems.isEmpty());
+        var partial=new FillPlan(model,group,false,s->s==third?new ItemStack(Items.SAND):items.get(s));
+        partial.layout(List.of(empty(54),empty(54),empty(54)));
+        check(model.entries().isEmpty() && !partial.problems.isEmpty() && partial.target.isEmpty());
+        check(partial.products.size()==3 && partial.products.getFirst().stack().getItem()==Items.STONE);
+        check(partial.products.getFirst().entries().getFirst().slot()==4);
+        reject(()->partial.prepare(first));
+        l.raw.set(3,new Sample(null,null,0,"空展示框"));
+        var broken=new FillPlan(model,group,false,s->s==third?new ItemStack(Items.SAND):items.get(s));
+        check(!broken.problems.isEmpty() && broken.products.size()==3);
+        reject(()->broken.prepare(first));
     }
     static void profile(String path,Inventory bag,DynamicOps<JsonElement> ops) {
         Model data;

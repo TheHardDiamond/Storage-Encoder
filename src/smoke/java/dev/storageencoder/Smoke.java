@@ -59,6 +59,14 @@ public final class Smoke implements FabricClientGameTest {
                 level.setBlockAndUpdate(splitChest.east(),Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE,ChestType.RIGHT));
                 // Two rows at different heights. The first selected coordinate is index zero.
                 var first=p.east(4).south(6);
+                var signs=first.above(7);
+                for (int i=0;i<6;i++) level.setBlockAndUpdate(signs.north(i),Blocks.CALCITE.defaultBlockState());
+                level.setBlockAndUpdate(signs.below(),Blocks.OAK_HANGING_SIGN.defaultBlockState());
+                level.setBlockAndUpdate(signs.north().below(),Blocks.OAK_HANGING_SIGN.defaultBlockState());
+                level.setBlockAndUpdate(signs.north(2).below(),Blocks.BAMBOO_HANGING_SIGN.defaultBlockState());
+                level.setBlockAndUpdate(signs.north(3).below().west(),Blocks.STONE.defaultBlockState());
+                level.setBlockAndUpdate(signs.north(3).below(),Blocks.CHERRY_WALL_HANGING_SIGN.defaultBlockState()
+                        .setValue(BlockStateProperties.HORIZONTAL_FACING,Direction.NORTH));
                 var seats=first.west().south(2);
                 level.setBlockAndUpdate(seats.south(),Blocks.CALCITE.defaultBlockState());
                 for (int i=0;i<16;i++) {
@@ -118,6 +126,26 @@ public final class Smoke implements FabricClientGameTest {
             test.runOnClient(mc->{
                 if (!mc.player.hasInfiniteMaterials()) throw new AssertionError("Expected creative world");
                 var first=p.east(4).south(6);
+                var signs=first.above(7);
+                var row=new Lane(false,2,new Line(WorldIO.point(signs),WorldIO.point(signs.north(5))));
+                mod.world.scan(row,true);
+                var sight=new Model();
+                sight.lanes.put("L2",row);
+                var actual=sight.entries();
+                var signItems=java.util.List.of(Items.OAK_HANGING_SIGN,Items.OAK_HANGING_SIGN,
+                        Items.BAMBOO_HANGING_SIGN,Items.CHERRY_HANGING_SIGN);
+                if (actual.size()!=signItems.size()) throw new AssertionError("Sign count "+row.raw);
+                for (int i=0;i<actual.size();i++) {
+                    var entry=actual.get(i);
+                    var stack=mod.world.stack(entry.sample());
+                    if (entry.index()!=i || entry.slot()!=i+1 || entry.sample().limit()!=16 || stack.getItem()!=signItems.get(i))
+                        throw new AssertionError("Hanging sign "+i+" "+stack);
+                }
+                var hit=mc.hitResult;
+                try {
+                    mc.hitResult=new BlockHitResult(Vec3.atCenterOf(signs.below()),Direction.NORTH,signs.below(),false);
+                    if (!mod.world.aim().equals(WorldIO.point(signs))) throw new AssertionError("Sign endpoint");
+                } finally { mc.hitResult=hit; }
                 var seats=first.west().south(2);
                 var seatRow=new Lane(false,4,new Line(WorldIO.point(seats),WorldIO.point(seats.north(15))));
                 mod.world.scan(seatRow,true);
@@ -431,7 +459,15 @@ public final class Smoke implements FabricClientGameTest {
                     new BlockHitResult(Vec3.atCenterOf(splitChest),Direction.NORTH,splitChest,false)));
             test.waitFor(mc->mod.bulk!=null && mod.bulk.issues()>0);
             test.takeScreenshot("mismatch");
-            test.runOnClient(mc->{if (mod.bulk.fill.active || mod.bulk.running) throw new AssertionError("Duplicate accepted");});
+            test.runOnClient(mc->{
+                if (mod.bulk.fill.active || mod.bulk.running) throw new AssertionError("Duplicate accepted");
+                if (!mod.bulk.inspectOnly() || mod.bulk.previewSize()!=1 ||
+                        mod.bulk.plan.products.getFirst().stack().getItem()!=Items.STONE)
+                    throw new AssertionError("Duplicate hid the recognized stone");
+                var tip=mod.bulk.productTooltip(0);
+                if (!tip.get(1).getString().contains("左 1 道") || !tip.get(2).getString().contains("本箱 3 个"))
+                    throw new AssertionError("Wrong source or count "+tip);
+            });
             close(test);
             test.runOnClient(mc->{
                 mod.cancel();
@@ -497,11 +533,23 @@ public final class Smoke implements FabricClientGameTest {
                         new BlockHitResult(Vec3.atCenterOf(splitChest),Direction.NORTH,splitChest,false));
             });
             test.waitFor(mc->mod.bulk!=null && mod.bulk.issues()>0);
+            test.runOnClient(mc->{
+                var session=mod.bulk;
+                if (!session.inspectOnly() || session.previewSize()!=60 || session.previewPages(48)!=2 ||
+                        session.fill.active || session.running) throw new AssertionError("Missing cross-chest preview");
+                if (!session.productTooltip(59).get(2).getString().contains("本箱 0 个"))
+                    throw new AssertionError("Catalog index treated as physical slot");
+                session.preview=1;
+            });
+            test.takeScreenshot("catalog-page-2");
             close(test);
             test.runOnClient(mc->mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
                     new BlockHitResult(Vec3.atCenterOf(p.west(3)),Direction.NORTH,p.west(3),false)));
             test.waitFor(mc->mod.bulk!=null && mod.bulk.fill.active);
             test.takeScreenshot("plan");
+            test.runOnClient(mc->{
+                if (mod.bulk.inspectOnly() || mod.bulk.previewSize()!=54) throw new AssertionError("Lost target layout");
+            });
             test.runOnClient(mc->mod.bulk.fill.onPress(null));
             test.waitTicks(140);
             test.runOnClient(mc->{if (!mod.bulk.finished || mod.bulk.halted) throw new AssertionError(mod.bulk.status);});
