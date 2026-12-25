@@ -25,7 +25,59 @@ public final class LogicTest {
     }
     static Sample block(String id,int limit) { return new Sample(id,new JsonPrimitive("item"),limit,null); }
 
+    static void sideSwaps() {
+        var m=new Model();
+        var p=new Point(0,64,0);
+        var left=new Lane(false,1,new Line(p,new Point(11,64,0)));
+        var right=new Lane(true,1,new Line(p,p));
+        var partial=new Lane(true,8,new Line(p,new Point(0,64,1)));
+        for (int i=0;i<12;i++) left.raw.set(i,block("item"+i,64));
+        left.raw.set(5,left.raw.get(4));
+        right.raw.set(0,block("other",16));
+        partial.raw.set(1,block("partial",16));
+        m.lanes.putAll(Map.of("L1",left,"R1",right,"R8",partial));
+        m.reverseNumbers=true;
+        m.reverseOrder.add(Kind.GROUP);
+        m.progress.put("L1/11",7);
+        var original=new LinkedHashMap<String,Box>();
+        int i=0;
+        for (boolean side:List.of(false,true)) for (Address a:sequence(5,10,10)) {
+            int x=3*i++;
+            original.put(a.key(side),new Box(new Point(x,7,0),new Point(x+1,7,0)));
+        }
+        var extra=new Address(Kind.GROUP,13,16,25);
+        original.put(extra.key(true),new Box(p,null));
+        m.boxes.putAll(original);
+        m.swapLaneSides();
+        check(m.lanes.get("R1")==left && left.right && m.lanes.get("L1")==right && !right.right);
+        check(m.lanes.get("L8")==partial && !partial.right && !partial.ready() && partial.raw.get(0)==null);
+        check(m.progress.isEmpty() && m.reverseNumbers && m.reverseOrder.equals(Set.of(Kind.GROUP)));
+        check(m.entries().size()==11 && m.entries().get(1).id().equals("R1/11"));
+        check(m.entries().get(1).group()==1 && m.entries().get(1).slot()==1);
+        check(m.boxes.equals(original) && m.history.isEmpty());
+        m.swapLaneSides();
+        check(m.lanes.get("L1")==left && !left.right && m.lanes.get("R8")==partial && partial.right);
+        m.progress.put("L1/11",7);
+        m.swapBoxSides(m.boxes.keySet());
+        check(m.boxes.size()==93 && m.history.size()==1 && m.progress.isEmpty());
+        for (var e:original.entrySet())
+            check(e.getValue().equals(m.boxes.get(Address.parse(e.getKey()).key(!e.getKey().startsWith("右")))));
+        check(!left.right && m.lanes.get("L1")==left && m.reverseNumbers && m.reverseOrder.contains(Kind.GROUP));
+        m.undo();
+        check(m.boxes.equals(original));
+        var part=new Address(Kind.LANE,1,64,1);
+        m.swapBoxSides(List.of(part.key(true),part.key(false),extra.key(false)));
+        check(m.boxes.get(part.key(false)).equals(original.get(part.key(true))));
+        check(m.boxes.get(part.at(0).key(false)).equals(original.get(part.at(0).key(false))));
+        check(m.boxes.containsKey(extra.key(false)) && !m.boxes.containsKey(extra.key(true)));
+        m.undo();
+        reject(()->m.swapBoxSides(List.of(part.at(25).key(false))));
+        reject(()->m.swapBoxSides(List.of(part.key(true),"invalid")));
+        check(m.history.isEmpty() && m.boxes.equals(original));
+    }
+
     public static void main(String[] args) throws java.io.IOException {
+        sideSwaps();
         MigrationTest.verify();
         var p=new Point(100,65,100);
         for (Point delta:List.of(new Point(1,0,0),new Point(-1,0,0),new Point(0,0,1),new Point(0,0,-1))) {

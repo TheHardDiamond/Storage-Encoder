@@ -9,7 +9,7 @@ on:
       preview_tag:
         description: 'Dry run only (no tag or release will be created)'
         required: true
-        default: v1.4.1
+        default: v1.4.2
         type: string
 
 permissions:

@@ -189,6 +189,30 @@ final class Model {
         keys.forEach(next::remove);
         replaceBoxes(next);
     }
+    void swapLaneSides() {
+        var next=new LinkedHashMap<String,Lane>();
+        for (Lane lane:lanes.values()) {
+            if (next.put(laneKey(!lane.right,lane.number),lane)!=null)
+                throw new IllegalArgumentException("通道编号重复，未切边");
+        }
+        for (Lane lane:next.values()) lane.right=!lane.right;
+        lanes=next;
+        progress.clear();
+    }
+    void swapBoxSides(Collection<String> keys) {
+        // Both halves of a selected pair identify the same address, including its A–Z part.
+        var pairs=new LinkedHashSet<Address>();
+        for (String key:keys) pairs.add(Address.parse(key));
+        var next=new LinkedHashMap<>(boxes);
+        for (Address address:pairs) {
+            String left=address.key(false),right=address.key(true);
+            Box a=next.remove(left),b=next.remove(right);
+            if (a!=null) next.put(right,a);
+            if (b!=null) next.put(left,b);
+        }
+        if (next.equals(boxes)) throw new IllegalArgumentException("所选箱位两侧都未绑定");
+        replaceBoxes(next);
+    }
     void rotate(List<String> keys) {
         if (keys.size()<2 || new HashSet<>(keys).size()!=keys.size())
             throw new IllegalArgumentException("请选择至少两个不同箱位");

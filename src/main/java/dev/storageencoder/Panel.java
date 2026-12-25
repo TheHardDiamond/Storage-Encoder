@@ -14,6 +14,8 @@ final class Panel extends GuiCompat {
     private final Point aimed;
     int left,top,w,h;
     boolean heldOnly,removing,parts,doubleLane=true;
+    private enum Swap { LANES, BOXES, SELECTED }
+    private Swap pendingSwap;
     int previewSize=54,thresholdLimit=16;
     final List<String> selected=new ArrayList<>();
     List<Consumer<GuiGraphicsExtractor>> layers=new ArrayList<>();
@@ -38,6 +40,11 @@ final class Panel extends GuiCompat {
         button(w-159,1,57,data.hidden?"显示辅助":"隐藏辅助",()->{mod.toggleUi(); refresh();});
         button(w-99,1,65,"停止任务",()->{mod.stop("已停止"); refresh();});
         button(w-31,1,30,"关",this::onClose);
+        if (pendingSwap!=null && !data.hidden) {
+            confirmSwap();
+            return;
+        }
+        pendingSwap=null;
         String[] tabs={"物品","通道","箱位","设置","改绑","方向","阈值","填充物"};
         for (int i=0;i<tabs.length;i++) {
             int n=i;
@@ -295,11 +302,41 @@ final class Panel extends GuiCompat {
                 refresh();
             });
         }
-        label("正序按通道号、道内编号排列。倒序反转整份清单。",1,147,TEXT);
+        label("正序按通道号、道内编号排列。倒序反转整份清单。",1,142,TEXT);
         var left=data.entries().stream().filter(e->!e.lane().right && e.sample().limit()==16).map(Entry::group).distinct().toList();
         var right=data.entries().stream().filter(e->e.lane().right && e.sample().limit()==16).map(Entry::group).distinct().toList();
-        label("当前 16 堆叠组号    左 "+left+"    右 "+right,1,167,GOLD);
-        label("切换方向无需重扫，连续占位依然保留编号。",1,188,MUTED);
+        label("当前 16 堆叠组号    左 "+left+"    右 "+right,1,157,GOLD);
+        button(0,175,w/2-2,"对调左右通道",()->askSwap(Swap.LANES)).active=!data.lanes.isEmpty();
+        button(w/2,175,w-w/2,"对调左右箱位",()->askSwap(Swap.BOXES)).active=!data.boxes.isEmpty();
+        if (h>=233) label("通道和箱位分别切边，保留编号方向和装箱顺序。",1,201,MUTED);
+    }
+    private void askSwap(Swap swap) {
+        removing=false;
+        pendingSwap=swap;
+        refresh();
+    }
+    private void confirmSwap() {
+        boolean lanes=pendingSwap==Swap.LANES;
+        String scope=switch (pendingSwap) {
+            case LANES -> "全部通道（"+data.lanes.size()+" 条）";
+            case BOXES -> "全部箱位（"+data.boxes.size()+" 个绑定）";
+            case SELECTED -> "所选箱位（"+selected.stream().map(Address::parse).distinct().count()+" 对）";
+        };
+        label("确认左右对调   /   "+scope,2,40,ACCENT);
+        label(lanes?"左 1 道 ↔ 右 1 道，依此类推。箱位绑定不变。":
+                "左右同类型、同编号、同分箱互换。通道不变。",2,63,TEXT);
+        label(lanes?"保留端点和扫描结果。再对调一次即可换回。":
+                "对侧为空时移到对侧。可在「改绑」页撤销。",2,81,TEXT);
+        label("编号和装箱顺序不变，箱内物品不动。",2,103,MUTED);
+        label("将停止任务、关闭自动填箱并清空核对进度。",2,122,GOLD);
+        button(0,149,w/2-2,"取消",()->{pendingSwap=null;refresh();});
+        button(w/2,149,w-w/2,"确认切边",()->{
+            if (lanes) data.swapLaneSides();
+            else data.swapBoxSides(pendingSwap==Swap.BOXES?data.boxes.keySet():selected);
+            pendingSwap=null;
+            mod.page=0;
+            edited("已对调"+scope+"，请重新核对");
+        });
     }
 
     private void thresholds() {
@@ -389,18 +426,19 @@ final class Panel extends GuiCompat {
             }
         }
         int y=67+7*rowHeight;
-        button(0,y,w/3-1,selected.size()>2?"按序轮换":"交换 / 移动",()->{
+        button(0,y,w/4-1,selected.size()>2?"按序轮换":"交换 / 移动",()->{
             data.rotate(selected);edited("已按选择顺序移动箱位");
         }).active=selected.size()>1;
-        button(w/3,y,w/3-1,removing?"确认解绑所选":"批量解绑",()->{
+        button(w/4,y,w/4-1,"所选切边",()->askSwap(Swap.SELECTED)).active=!selected.isEmpty();
+        button(w/2,y,w/4-1,removing?"确认解绑所选":"批量解绑",()->{
             if (!removing) {removing=true;refresh();return;}
             data.clearBoxes(selected);edited("已解绑所选箱位");
         }).active=!selected.isEmpty();
-        button(2*w/3,y,w-2*w/3,"改绑至准星箱",()->{
+        button(3*w/4,y,w-3*w/4,"改绑至准星箱",()->{
             data.retarget(selected.getFirst(),mod.world.chest(target()));edited("已更新准星箱绑定，原绑定如有则互换");
         }).active=selected.size()==1 && aimed!=null;
         if (h>260) {
-            label("蓝色已绑定，灰色未绑定。悬停可查看坐标。",1,y+26,TEXT);
+            label("蓝色已绑定，灰色未绑定。所选切边会与另一侧同号箱位互换。",1,y+26,TEXT);
             label("选两个交换，选到空位可移动。多个按序轮换，末位回到首位。",1,y+42,MUTED);
         }
     }

@@ -17,6 +17,13 @@ import net.minecraft.world.phys.*;
 import static dev.storageencoder.Model.*;
 
 public final class Smoke implements FabricClientGameTest {
+    static void press(Panel panel,String title) {
+        var button=panel.children().stream().filter(net.minecraft.client.gui.components.Button.class::isInstance)
+                .map(net.minecraft.client.gui.components.Button.class::cast)
+                .filter(b->b.getMessage().getString().equals(title)).findFirst().orElseThrow();
+        if (!button.active) throw new AssertionError("Inactive button: "+title);
+        button.onPress(null);
+    }
     static void open(ClientGameTestContext t,BlockPos pos) {
         t.runOnClient(mc->mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,
                 new BlockHitResult(Vec3.atCenterOf(pos),Direction.NORTH,pos,false)));
@@ -213,6 +220,45 @@ public final class Smoke implements FabricClientGameTest {
             test.takeScreenshot("bindings");
             test.runOnClient(mc->{mod.tab=5;mc.gui.setScreen(new Panel(mod));});
             test.takeScreenshot("direction");
+            test.runOnClient(mc->press((Panel)mc.gui.screen(),"对调左右通道"));
+            test.takeScreenshot("swap");
+            test.runOnClient(mc->{
+                var panel=(Panel)mc.gui.screen();
+                var model=mod.model();
+                var lane=model.lanes.get("L1");
+                var boxes=java.util.Map.copyOf(model.boxes);
+                press(panel,"取消");
+                if (model.lanes.get("L1")!=lane) throw new AssertionError("Cancelled swap");
+                mod.autoFill=true;
+                press(panel,"对调左右通道");
+                press(panel,"确认切边");
+                if (model.lanes.get("R1")!=lane || !lane.right || !model.boxes.equals(boxes) || mod.autoFill)
+                    throw new AssertionError("Lane swap");
+                try {
+                    var saved=new WorldIO(mc).model;
+                    if (!saved.lanes.get("R1").line.equals(lane.line) || !saved.lanes.get("R1").right ||
+                            !saved.boxes.equals(boxes)) throw new AssertionError("Saved lane swap");
+                } catch (java.io.IOException ex) { throw new AssertionError(ex); }
+                press(panel,"对调左右通道");
+                press(panel,"确认切边");
+                press(panel,"对调左右箱位");
+                press(panel,"确认切边");
+                if (model.lanes.get("L1")!=lane || model.boxes.keySet().stream().anyMatch(k->k.startsWith("左")))
+                    throw new AssertionError("Box swap");
+                press(panel,"改绑");
+                press(panel,"撤销");
+                if (!model.boxes.equals(boxes)) throw new AssertionError("Undo swap");
+                var addr=new Address(Kind.LANE,1,64,1);
+                panel.children().stream().filter(net.minecraft.client.gui.components.Button.class::isInstance)
+                        .map(net.minecraft.client.gui.components.Button.class::cast)
+                        .filter(b->b.getMessage().getString().equals("§b1")).skip(1).findFirst().orElseThrow().onPress(null);
+                press(panel,"所选切边");
+                press(panel,"确认切边");
+                if (!boxes.get(addr.key(false)).equals(model.boxes.get(addr.key(true))) || model.boxes.containsKey(addr.key(false)))
+                    throw new AssertionError("Partial swap");
+                press(panel,"撤销");
+                if (!model.boxes.equals(boxes)) throw new AssertionError("Undo partial swap");
+            });
             test.runOnClient(mc->{mod.tab=6;mod.limit=16;mc.gui.setScreen(new Panel(mod));});
             test.takeScreenshot("threshold");
             test.runOnClient(mc->{mod.tab=2;mod.limit=64;var panel=new Panel(mod);panel.parts=true;mc.gui.setScreen(panel);});
