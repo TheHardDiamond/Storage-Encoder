@@ -226,6 +226,21 @@ public final class LogicTest {
         for (Block block:net.minecraft.core.registries.BuiltInRegistries.BLOCK) {
             var state=block.defaultBlockState();
             var support=WorldIO.backing(state);
+            if (block instanceof FlowerPotBlock || block instanceof BasePressurePlateBlock) check(support==Direction.DOWN);
+            if (block instanceof BasePressurePlateBlock || block instanceof ButtonBlock) {
+                for (var variant:block.getStateDefinition().getPossibleStates()) {
+                    Direction expected=block instanceof ButtonBlock ? switch (variant.getValue(ButtonBlock.FACE)) {
+                        case FLOOR -> Direction.DOWN;
+                        case CEILING -> Direction.UP;
+                        case WALL -> variant.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
+                    } : Direction.DOWN;
+                    check(WorldIO.backing(variant)==expected);
+                }
+            }
+            if (block instanceof ChainBlock) {
+                for (var variant:block.getStateDefinition().getPossibleStates())
+                    check(WorldIO.backing(variant)==(variant.getValue(BlockStateProperties.AXIS)==Direction.Axis.Y?null:Direction.DOWN));
+            }
             if (block instanceof TrapDoorBlock || block instanceof HangingSignBlock) check(support==Direction.UP);
             if (block instanceof ShelfBlock || block instanceof WallTorchBlock)
                 check(support==state.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite());
@@ -241,7 +256,8 @@ public final class LogicTest {
             for (Block display:List.of(Blocks.STONE_BUTTON,Blocks.LEVER,Blocks.GRINDSTONE)) {
                 var mounted=display.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,face);
                 check(WorldIO.backing(mounted.setValue(FaceAttachedHorizontalDirectionalBlock.FACE,AttachFace.WALL))==face.getOpposite());
-                check(WorldIO.backing(mounted.setValue(FaceAttachedHorizontalDirectionalBlock.FACE,AttachFace.FLOOR))==null);
+                check(WorldIO.backing(mounted.setValue(FaceAttachedHorizontalDirectionalBlock.FACE,AttachFace.FLOOR))
+                        ==(display instanceof ButtonBlock?Direction.DOWN:null));
                 check(WorldIO.backing(mounted.setValue(FaceAttachedHorizontalDirectionalBlock.FACE,AttachFace.CEILING))==Direction.UP);
             }
             check(WorldIO.backing(Blocks.COCOA.defaultBlockState().setValue(CocoaBlock.FACING,face))==face);

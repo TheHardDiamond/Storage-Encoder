@@ -81,18 +81,25 @@ final class WorldIO {
         return BlockPos.containing(c.getX(),c.getY()-1.0e-5,c.getZ());
     }
     private static final Direction[] DISPLAY_FACES=Direction.values();
+    // Horizontal chains in the display row rest on a support, regardless of X/Z alignment.
+    private static boolean onTop(BlockState state) {
+        Block block=state.getBlock();
+        return block instanceof FlowerPotBlock || block instanceof BasePressurePlateBlock
+                || block instanceof ChainBlock && state.getValue(BlockStateProperties.AXIS).isHorizontal();
+    }
 
     // Direction from the exhibit to its backing block. A facing property alone is not
     // enough: chests, observers and other machinery also have one.
     static Direction backing(BlockState state) {
         Block block=state.getBlock();
+        if (onTop(state)) return Direction.DOWN;
         if (block instanceof HangingSignBlock || block instanceof TrapDoorBlock) return Direction.UP;
         if (block instanceof LanternBlock && state.getValue(LanternBlock.HANGING)) return Direction.UP;
         if (block instanceof FaceAttachedHorizontalDirectionalBlock)
             return switch (state.getValue(FaceAttachedHorizontalDirectionalBlock.FACE)) {
                 case CEILING -> Direction.UP;
                 case WALL -> state.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
-                case FLOOR -> null;
+                case FLOOR -> block instanceof ButtonBlock ? Direction.DOWN : null;
             };
         if (block instanceof ShelfBlock || block instanceof ShelfMushroomBlock ||
                 block instanceof WallTorchBlock || block instanceof RedstoneWallTorchBlock ||
@@ -209,16 +216,23 @@ final class WorldIO {
         } else if (frames.size()==1) {
             stack=frames.getFirst().getItem();
             if (stack.isEmpty()) return new Sample(null,null,0,"空展示框");
-        } else if (mounted!=null) {
+        } else if (mounted!=null || state.getBlock() instanceof FlowerPotBlock) {
             // Keep the support index and omit its placeholder ID. Shelves represent
             // the shelf item itself, never the contents of its block entity.
-            var display=level.getBlockState(mounted);
-            stack=new ItemStack(display.getBlock());
-            if (stack.isEmpty()) stack=display.getCloneItemStack(level,mounted,false);
+            BlockPos exhibit=mounted==null?at:mounted;
+            var display=level.getBlockState(exhibit);
+            if (display.getBlock() instanceof FlowerPotBlock pot) {
+                // The pot's block item does not identify the plant inside it.
+                stack=new ItemStack(pot.getPotted()==Blocks.AIR ? Blocks.FLOWER_POT : pot.getPotted());
+            } else {
+                stack=new ItemStack(display.getBlock());
+                if (stack.isEmpty()) stack=display.getCloneItemStack(level,exhibit,false);
+            }
             if (stack.isEmpty()) return new Sample(null,null,0,"附着展品无法选取");
         } else {
             if (state.isAir()) return new Sample(null,null,0,"空气 / 缺失");
-            if (!multiface) block=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+            if (!multiface && !onTop(state) && !(state.getBlock() instanceof ButtonBlock))
+                block=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
             stack=state.getCloneItemStack(level,at,false);
             if (stack.isEmpty()) stack=new ItemStack(state.getBlock());
             if (stack.isEmpty()) return new Sample(block,null,0,"无物品形式");

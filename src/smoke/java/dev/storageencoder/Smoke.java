@@ -3,6 +3,7 @@ package dev.storageencoder;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
@@ -10,9 +11,12 @@ import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.decoration.Cushion;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.FlowerPotBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.MultifaceBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.*;
 import static dev.storageencoder.Model.*;
@@ -42,6 +46,8 @@ public final class Smoke implements FabricClientGameTest {
             test.waitFor(mc->mod.world!=null && mc.gui.screen()==null);
             var p=test.computeOnClient(mc->mc.player.blockPosition().east(2));
             var splitChest=p.west(2).south(3);
+            var potBlocks=BuiltInRegistries.BLOCK.stream().filter(FlowerPotBlock.class::isInstance).toList();
+            var garden=p.west(8).south(5).above(7);
             game.getServer().runOnServer(server->{
                 game.getConnection().getServerPlayer().setGameMode(net.minecraft.world.level.GameType.CREATIVE);
                 var level=server.overworld();
@@ -60,6 +66,11 @@ public final class Smoke implements FabricClientGameTest {
                 level.setBlockAndUpdate(splitChest.east(),Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE,ChestType.RIGHT));
                 // Two rows at different heights. The first selected coordinate is index zero.
                 var first=p.east(4).south(6);
+                for (int i=0;i<potBlocks.size();i++) {
+                    var base=garden.west(i/10).north(i%10);
+                    level.setBlockAndUpdate(base,Blocks.CALCITE.defaultBlockState());
+                    level.setBlockAndUpdate(base.above(),potBlocks.get(i).defaultBlockState());
+                }
                 var layer=first.above(15);
                 for (int i=0;i<5;i++) {
                     level.setBlockAndUpdate(layer.north(i),Blocks.CALCITE.defaultBlockState());
@@ -147,8 +158,26 @@ public final class Smoke implements FabricClientGameTest {
                     };
                     level.setBlockAndUpdate(cell,block.defaultBlockState());
                     level.setBlockAndUpdate(cell.above(2),Blocks.STONE.defaultBlockState());
-                    var pot=i==5 ? Blocks.FLOWER_POT : i%2==0 ? Blocks.POTTED_POPPY : Blocks.POTTED_OAK_SAPLING;
-                    level.setBlockAndUpdate(cell.above(3),pot.defaultBlockState());
+                    var above=cell.above(3);
+                    if (i==10) {
+                        var frame=new ItemFrame(level,above,Direction.UP);
+                        frame.setItem(new ItemStack(Items.IRON_DOOR));
+                        if (!level.addFreshEntity(frame)) throw new AssertionError("Floor frame");
+                        continue;
+                    }
+                    var exhibit=switch (i) {
+                        case 0 -> Blocks.POTTED_POPPY.defaultBlockState();
+                        case 1,2 -> Blocks.POTTED_BAMBOO.defaultBlockState();
+                        case 3,4 -> Blocks.IRON_CHAIN.defaultBlockState().setValue(BlockStateProperties.AXIS,
+                                i==3?Direction.Axis.X:Direction.Axis.Z);
+                        case 5 -> Blocks.FLOWER_POT.defaultBlockState();
+                        case 6 -> Blocks.OAK_BUTTON.defaultBlockState().setValue(ButtonBlock.FACE,AttachFace.FLOOR);
+                        case 7 -> Blocks.OAK_PRESSURE_PLATE.defaultBlockState();
+                        case 8 -> Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE.defaultBlockState();
+                        case 9 -> Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE.defaultBlockState();
+                        default -> Blocks.POTTED_OAK_SAPLING.defaultBlockState();
+                    };
+                    level.setBlockAndUpdate(above,exhibit);
                 }
                 int offset=0;
                 for (Direction face:java.util.List.of(Direction.UP,Direction.DOWN,Direction.EAST)) {
@@ -165,6 +194,20 @@ public final class Smoke implements FabricClientGameTest {
             test.runOnClient(mc->{
                 if (!mc.player.hasInfiniteMaterials()) throw new AssertionError("Expected creative world");
                 var first=p.east(4).south(6);
+                if (potBlocks.size()<40) throw new AssertionError("Missing pots");
+                for (int i=0;i<potBlocks.size();i++) {
+                    var base=garden.west(i/10).north(i%10);
+                    var id=BuiltInRegistries.BLOCK.getKey(potBlocks.get(i)).getPath();
+                    var expectedId=id.replaceFirst("^potted_","").replaceFirst("azalea_bush$","azalea");
+                    for (var at:java.util.List.of(base,base.above())) {
+                        var sample=mod.world.read(WorldIO.point(at));
+                        var found=mod.world.stack(sample);
+                        if (sample.issue()!=null || sample.blockId()!=null || found.isEmpty() ||
+                                !BuiltInRegistries.ITEM.getKey(found.getItem()).getPath().equals(expectedId))
+                            throw new AssertionError("Wrong pot "+id+" at "+at+" got "+found);
+                    }
+                }
+                System.out.println("Verified "+potBlocks.size()+" pot variants at both heights");
                 var layer=first.above(15);
                 var layers=new Lane(false,7,new Line(WorldIO.point(layer),WorldIO.point(layer.north(4))));
                 mod.world.scan(layers,true);
@@ -270,6 +313,27 @@ public final class Smoke implements FabricClientGameTest {
                         || mod.world.stack(pots.raw.get(5)).getItem()!=Items.FLOWER_POT
                         || mod.world.stack(pots.raw.getLast()).getItem()!=Items.OAK_SAPLING)
                     throw new AssertionError("Potted plant scan failed");
+                var mixed=new Lane(false,8,new Line(WorldIO.point(first.above(2)),WorldIO.point(first.above(2).north(11))));
+                mod.world.scan(mixed,true);
+                var mixedView=new Model();
+                mixedView.lanes.put("L8",mixed);
+                var expectedRow=java.util.List.of(Items.POPPY,Items.BAMBOO,Items.BAMBOO,Items.IRON_CHAIN,
+                        Items.IRON_CHAIN,Items.FLOWER_POT,Items.OAK_BUTTON,Items.OAK_PRESSURE_PLATE,
+                        Items.HEAVY_WEIGHTED_PRESSURE_PLATE,Items.LIGHT_WEIGHTED_PRESSURE_PLATE,Items.IRON_DOOR,Items.OAK_SAPLING);
+                var mixedEntries=mixedView.entries();
+                if (mixedEntries.size()!=expectedRow.size()) throw new AssertionError("Mixed row "+mixed.raw);
+                try {
+                    for (int i=0;i<expectedRow.size();i++) {
+                        var e=mixedEntries.get(i);
+                        if (e.index()!=i || e.group()!=i/10+1 || e.slot()!=i%10+1 || e.sample().issue()!=null ||
+                                mod.world.stack(e.sample()).getItem()!=expectedRow.get(i))
+                            throw new AssertionError("Mixed exhibit "+i+" "+e);
+                        if (i==10) continue;
+                        var top=first.above(3).north(i);
+                        mc.hitResult=new BlockHitResult(Vec3.atCenterOf(top),Direction.UP,top,false);
+                        if (!mod.world.aim().equals(WorldIO.point(top.below()))) throw new AssertionError("Top endpoint "+i);
+                    }
+                } finally { mc.hitResult=hit; }
                 var base=first.east(3);
                 var reef=new Lane(false,3,new Line(WorldIO.point(base),WorldIO.point(base.north(6))));
                 mod.world.scan(reef,true);
