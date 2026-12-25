@@ -80,8 +80,7 @@ final class WorldIO {
         // The entity is centred horizontally and its Y is the top face of the support.
         return BlockPos.containing(c.getX(),c.getY()-1.0e-5,c.getZ());
     }
-    private static final List<Direction> DISPLAY_FACES=List.of(
-            Direction.DOWN,Direction.NORTH,Direction.SOUTH,Direction.WEST,Direction.EAST);
+    private static final Direction[] DISPLAY_FACES=Direction.values();
 
     // Direction from the exhibit to its backing block. A facing property alone is not
     // enough: chests, observers and other machinery also have one.
@@ -107,6 +106,19 @@ final class WorldIO {
         }
         return null;
     }
+    // Lichen and sculk veins have an independent flag for each supporting face.
+    static boolean attachedTo(BlockState state,Direction towardSupport) {
+        return state.getBlock() instanceof MultifaceBlock
+                ? MultifaceBlock.hasFace(state,towardSupport) : backing(state)==towardSupport;
+    }
+    static Direction backingForHit(BlockState state,Direction hitFace) {
+        if (!(state.getBlock() instanceof MultifaceBlock)) return backing(state);
+        Direction behind=hitFace.getOpposite();
+        if (attachedTo(state,behind)) return behind;
+        var faces=MultifaceBlock.availableFaces(state);
+        if (faces.size()==1) return faces.iterator().next();
+        throw new IllegalArgumentException("附着面不明确，请直接瞄准支撑方块");
+    }
     Point aim() {
         if (mc.hitResult instanceof EntityHitResult e && e.getEntity() instanceof Cushion cushion)
             return point(anchor(cushion));
@@ -114,7 +126,7 @@ final class WorldIO {
             return point(anchor(frame));
         if (mc.hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK) {
             BlockPos at=hit.getBlockPos();
-            Direction face=backing(level.getBlockState(at));
+            Direction face=backingForHit(level.getBlockState(at),hit.getDirection());
             if (face!=null && !level.isEmptyBlock(at.relative(face))) at=at.relative(face);
             return point(at);
         }
@@ -162,10 +174,14 @@ final class WorldIO {
         List<Cushion> cushions=level.getEntitiesOfClass(Cushion.class,new AABB(at).expandTowards(0,1,0),
                 c -> c.isAlive() && anchor(c).equals(at));
         BlockPos mounted=null;
-        if (!state.isAir() && backing(state)==null) {
+        boolean multiface=state.getBlock() instanceof MultifaceBlock;
+        if (!state.isAir() && !multiface && backing(state)==null) {
             for (Direction face:DISPLAY_FACES) {
                 BlockPos other=at.relative(face);
-                if (backing(level.getBlockState(other))!=face.getOpposite()) continue;
+                var exhibit=level.getBlockState(other);
+                if (!attachedTo(exhibit,face.getOpposite())) continue;
+                if (mounted!=null && exhibit.getBlock() instanceof MultifaceBlock
+                        && level.getBlockState(mounted).getBlock()==exhibit.getBlock()) continue;
                 if (mounted!=null) return new Sample(null,null,0,"同格多个展品");
                 mounted=other;
             }
@@ -202,7 +218,7 @@ final class WorldIO {
             if (stack.isEmpty()) return new Sample(null,null,0,"附着展品无法选取");
         } else {
             if (state.isAir()) return new Sample(null,null,0,"空气 / 缺失");
-            block=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+            if (!multiface) block=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
             stack=state.getCloneItemStack(level,at,false);
             if (stack.isEmpty()) stack=new ItemStack(state.getBlock());
             if (stack.isEmpty()) return new Sample(block,null,0,"无物品形式");

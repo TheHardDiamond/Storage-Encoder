@@ -11,6 +11,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.decoration.Cushion;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.MultifaceBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.*;
@@ -59,6 +60,21 @@ public final class Smoke implements FabricClientGameTest {
                 level.setBlockAndUpdate(splitChest.east(),Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE,ChestType.RIGHT));
                 // Two rows at different heights. The first selected coordinate is index zero.
                 var first=p.east(4).south(6);
+                var layer=first.above(15);
+                for (int i=0;i<5;i++) {
+                    level.setBlockAndUpdate(layer.north(i),Blocks.CALCITE.defaultBlockState());
+                    level.setBlockAndUpdate(layer.north(i).east(2),Blocks.STONE.defaultBlockState());
+                }
+                var lichen=Blocks.GLOW_LICHEN.defaultBlockState();
+                var vein=Blocks.SCULK_VEIN.defaultBlockState();
+                level.setBlockAndUpdate(layer.east(),lichen.setValue(MultifaceBlock.getFaceProperty(Direction.WEST),true));
+                level.setBlockAndUpdate(layer.north().east(),lichen.setValue(MultifaceBlock.getFaceProperty(Direction.WEST),true)
+                        .setValue(MultifaceBlock.getFaceProperty(Direction.EAST),true));
+                level.setBlockAndUpdate(layer.north(2).below(),vein.setValue(MultifaceBlock.getFaceProperty(Direction.UP),true));
+                level.setBlockAndUpdate(layer.north(3).above(),vein.setValue(MultifaceBlock.getFaceProperty(Direction.DOWN),true));
+                level.setBlockAndUpdate(layer.north(3).east(),vein.setValue(MultifaceBlock.getFaceProperty(Direction.WEST),true));
+                level.setBlockAndUpdate(layer.north(4).east(),vein.setValue(MultifaceBlock.getFaceProperty(Direction.WEST),true));
+                level.setBlockAndUpdate(layer.north(4).west(),lichen.setValue(MultifaceBlock.getFaceProperty(Direction.EAST),true));
                 var signs=first.above(7);
                 var wall=first.above(11);
                 var mounts=java.util.List.of(Blocks.SHELF_MUSHROOM,Blocks.WALL_TORCH,Blocks.SOUL_WALL_TORCH,
@@ -149,6 +165,23 @@ public final class Smoke implements FabricClientGameTest {
             test.runOnClient(mc->{
                 if (!mc.player.hasInfiniteMaterials()) throw new AssertionError("Expected creative world");
                 var first=p.east(4).south(6);
+                var layer=first.above(15);
+                var layers=new Lane(false,7,new Line(WorldIO.point(layer),WorldIO.point(layer.north(4))));
+                mod.world.scan(layers,true);
+                var view=new Model();
+                view.lanes.put("L7",layers);
+                var scanned=view.entries();
+                if (scanned.size()!=5 || !"同格多个展品".equals(layers.raw.get(4).issue()))
+                    throw new AssertionError("Multiface conflict or hidden entries "+layers.raw);
+                for (int i=0;i<4;i++) {
+                    var entry=scanned.get(i);
+                    var item=i<2?Items.GLOW_LICHEN:Items.SCULK_VEIN;
+                    if (entry.index()!=i || entry.sample().limit()!=64 || mod.world.stack(entry.sample()).getItem()!=item)
+                        throw new AssertionError("Multiface mapping "+entry);
+                }
+                if (mod.world.stack(mod.world.read(WorldIO.point(layer.east(2)))).getItem()!=Items.STONE ||
+                        mod.world.stack(mod.world.read(WorldIO.point(layer.north().east(2)))).getItem()!=Items.GLOW_LICHEN)
+                    throw new AssertionError("Wrong adjacent backing");
                 var signs=first.above(7);
                 var row=new Lane(false,2,new Line(WorldIO.point(signs),WorldIO.point(signs.north(5))));
                 var wall=first.above(11);
@@ -185,6 +218,12 @@ public final class Smoke implements FabricClientGameTest {
                 }
                 var hit=mc.hitResult;
                 try {
+                    for (var face:java.util.List.of(Direction.WEST,Direction.EAST)) {
+                        var shared=layer.north().east();
+                        mc.hitResult=new BlockHitResult(Vec3.atCenterOf(shared),face,shared,false);
+                        if (!mod.world.aim().equals(WorldIO.point(shared.relative(face.getOpposite()))))
+                            throw new AssertionError("Multiface endpoint "+face);
+                    }
                     mc.hitResult=new BlockHitResult(Vec3.atCenterOf(signs.below()),Direction.NORTH,signs.below(),false);
                     if (!mod.world.aim().equals(WorldIO.point(signs))) throw new AssertionError("Sign endpoint");
                     for (int i:java.util.List.of(1,6,11,12,13)) {

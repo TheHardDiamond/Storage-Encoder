@@ -204,6 +204,25 @@ public final class LogicTest {
         net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup).forEach(c->c.apply());
         check(new ItemStack(Items.ENDER_PEARL).getMaxStackSize()==16);
         check(new ItemStack(Items.STONE).getMaxStackSize()==64);
+        for (Block layer:List.of(Blocks.GLOW_LICHEN,Blocks.SCULK_VEIN)) {
+            Direction[] dirs=Direction.values();
+            for (int mask=1;mask<(1<<dirs.length);mask++) {
+                var state=layer.defaultBlockState();
+                var active=EnumSet.noneOf(Direction.class);
+                for (Direction dir:dirs) {
+                    boolean set=(mask & (1<<dir.ordinal()))!=0;
+                    if (set) active.add(dir);
+                    state=state.setValue(MultifaceBlock.getFaceProperty(dir),set);
+                }
+                var sample=state;
+                for (Direction dir:dirs) {
+                    check(WorldIO.attachedTo(sample,dir)==active.contains(dir));
+                    if (active.contains(dir)) check(WorldIO.backingForHit(sample,dir.getOpposite())==dir);
+                    else if (active.size()==1) check(WorldIO.backingForHit(sample,dir.getOpposite())==active.iterator().next());
+                    else reject(()->WorldIO.backingForHit(sample,dir.getOpposite()));
+                }
+            }
+        }
         for (Block block:net.minecraft.core.registries.BuiltInRegistries.BLOCK) {
             var state=block.defaultBlockState();
             var support=WorldIO.backing(state);
