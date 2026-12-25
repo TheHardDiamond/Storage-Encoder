@@ -9,6 +9,8 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.core.Direction;
 import static dev.storageencoder.Model.*;
@@ -202,8 +204,31 @@ public final class LogicTest {
         net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup).forEach(c->c.apply());
         check(new ItemStack(Items.ENDER_PEARL).getMaxStackSize()==16);
         check(new ItemStack(Items.STONE).getMaxStackSize()==64);
+        for (Block block:net.minecraft.core.registries.BuiltInRegistries.BLOCK) {
+            var state=block.defaultBlockState();
+            var support=WorldIO.backing(state);
+            if (block instanceof TrapDoorBlock || block instanceof HangingSignBlock) check(support==Direction.UP);
+            if (block instanceof ShelfBlock || block instanceof WallTorchBlock)
+                check(support==state.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite());
+        }
         for (Direction face:Direction.Plane.HORIZONTAL) {
+            for (Block display:List.of(Blocks.OAK_SHELF,Blocks.SHELF_MUSHROOM,Blocks.WALL_TORCH,
+                    Blocks.SOUL_WALL_TORCH,Blocks.COPPER_WALL_TORCH,Blocks.REDSTONE_WALL_TORCH,Blocks.LADDER,
+                    Blocks.OAK_WALL_SIGN,Blocks.WALL_BANNER.pick(DyeColor.BLACK),Blocks.SKELETON_WALL_SKULL,Blocks.TRIPWIRE_HOOK,
+                    Blocks.DEAD_FIRE_CORAL_WALL_FAN))
+                check(WorldIO.backing(display.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,face))==face.getOpposite());
+            for (Block display:List.of(Blocks.END_ROD,Blocks.AMETHYST_CLUSTER))
+                check(WorldIO.backing(display.defaultBlockState().setValue(BlockStateProperties.FACING,face))==face.getOpposite());
+            for (Block display:List.of(Blocks.STONE_BUTTON,Blocks.LEVER,Blocks.GRINDSTONE)) {
+                var mounted=display.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,face);
+                check(WorldIO.backing(mounted.setValue(FaceAttachedHorizontalDirectionalBlock.FACE,AttachFace.WALL))==face.getOpposite());
+                check(WorldIO.backing(mounted.setValue(FaceAttachedHorizontalDirectionalBlock.FACE,AttachFace.FLOOR))==null);
+                check(WorldIO.backing(mounted.setValue(FaceAttachedHorizontalDirectionalBlock.FACE,AttachFace.CEILING))==Direction.UP);
+            }
+            check(WorldIO.backing(Blocks.COCOA.defaultBlockState().setValue(CocoaBlock.FACING,face))==face);
+            check(WorldIO.backing(Blocks.OBSERVER.defaultBlockState().setValue(BlockStateProperties.FACING,face))==null);
             var state=Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING,face);
+            check(WorldIO.backing(state)==null);
             Direction left=ChestBlock.getConnectedDirection(state.setValue(ChestBlock.TYPE,ChestType.LEFT));
             Direction right=ChestBlock.getConnectedDirection(state.setValue(ChestBlock.TYPE,ChestType.RIGHT));
             check(left.getOpposite()==right);

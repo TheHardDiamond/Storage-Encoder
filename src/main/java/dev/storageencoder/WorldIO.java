@@ -14,14 +14,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.decoration.Cushion;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.ChestBlock;
-import net.minecraft.world.level.block.CoralBlock;
-import net.minecraft.world.level.block.CoralFanBlock;
-import net.minecraft.world.level.block.CoralPlantBlock;
-import net.minecraft.world.level.block.CoralWallFanBlock;
-import net.minecraft.world.level.block.HangingSignBlock;
-import net.minecraft.world.level.block.LeavesBlock;
-import net.minecraft.world.level.block.MangroveRootsBlock;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.storage.LevelResource;
@@ -86,6 +80,33 @@ final class WorldIO {
         // The entity is centred horizontally and its Y is the top face of the support.
         return BlockPos.containing(c.getX(),c.getY()-1.0e-5,c.getZ());
     }
+    private static final List<Direction> DISPLAY_FACES=List.of(
+            Direction.DOWN,Direction.NORTH,Direction.SOUTH,Direction.WEST,Direction.EAST);
+
+    // Direction from the exhibit to its backing block. A facing property alone is not
+    // enough: chests, observers and other machinery also have one.
+    static Direction backing(BlockState state) {
+        Block block=state.getBlock();
+        if (block instanceof HangingSignBlock || block instanceof TrapDoorBlock) return Direction.UP;
+        if (block instanceof LanternBlock && state.getValue(LanternBlock.HANGING)) return Direction.UP;
+        if (block instanceof FaceAttachedHorizontalDirectionalBlock)
+            return switch (state.getValue(FaceAttachedHorizontalDirectionalBlock.FACE)) {
+                case CEILING -> Direction.UP;
+                case WALL -> state.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
+                case FLOOR -> null;
+            };
+        if (block instanceof ShelfBlock || block instanceof ShelfMushroomBlock ||
+                block instanceof WallTorchBlock || block instanceof RedstoneWallTorchBlock ||
+                block instanceof LadderBlock || block instanceof WallSignBlock || block instanceof WallBannerBlock ||
+                block instanceof WallSkullBlock || block instanceof TripWireHookBlock || block instanceof BaseCoralWallFanBlock)
+            return state.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
+        if (block instanceof CocoaBlock) return state.getValue(CocoaBlock.FACING);
+        if (block instanceof RodBlock || block instanceof AmethystClusterBlock) {
+            Direction face=state.getValue(BlockStateProperties.FACING);
+            return face==Direction.UP ? null : face.getOpposite();
+        }
+        return null;
+    }
     Point aim() {
         if (mc.hitResult instanceof EntityHitResult e && e.getEntity() instanceof Cushion cushion)
             return point(anchor(cushion));
@@ -93,8 +114,8 @@ final class WorldIO {
             return point(anchor(frame));
         if (mc.hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK) {
             BlockPos at=hit.getBlockPos();
-            if (level.getBlockState(at).getBlock() instanceof HangingSignBlock && !level.isEmptyBlock(at.above()))
-                at=at.above();
+            Direction face=backing(level.getBlockState(at));
+            if (face!=null && !level.isEmptyBlock(at.relative(face))) at=at.relative(face);
             return point(at);
         }
         throw new IllegalArgumentException("请先用准星对准方块或展示框");
@@ -140,9 +161,16 @@ final class WorldIO {
         if (frames.size()>1) return new Sample(null,null,0,"多个展示框");
         List<Cushion> cushions=level.getEntitiesOfClass(Cushion.class,new AABB(at).expandTowards(0,1,0),
                 c -> c.isAlive() && anchor(c).equals(at));
-        var below=level.getBlockState(at.below()).getBlock();
-        boolean hanging=!state.isAir() && !(state.getBlock() instanceof HangingSignBlock) && below instanceof HangingSignBlock;
-        if (frames.size()+cushions.size()+(hanging?1:0)>1)
+        BlockPos mounted=null;
+        if (!state.isAir() && backing(state)==null) {
+            for (Direction face:DISPLAY_FACES) {
+                BlockPos other=at.relative(face);
+                if (backing(level.getBlockState(other))!=face.getOpposite()) continue;
+                if (mounted!=null) return new Sample(null,null,0,"同格多个展品");
+                mounted=other;
+            }
+        }
+        if (frames.size()+cushions.size()+(mounted!=null?1:0)>1)
             return new Sample(null,null,0,"同格多个展品");
         String block=null;
         ItemStack stack;
@@ -165,10 +193,13 @@ final class WorldIO {
         } else if (frames.size()==1) {
             stack=frames.getFirst().getItem();
             if (stack.isEmpty()) return new Sample(null,null,0,"空展示框");
-        } else if (hanging) {
-            // The support owns the index. Sign text and adjacent identical supports are irrelevant.
-            stack=new ItemStack(below);
-            if (stack.isEmpty()) return new Sample(null,null,0,"悬挂式告示牌无法选取");
+        } else if (mounted!=null) {
+            // Keep the support index and omit its placeholder ID. Shelves represent
+            // the shelf item itself, never the contents of its block entity.
+            var display=level.getBlockState(mounted);
+            stack=new ItemStack(display.getBlock());
+            if (stack.isEmpty()) stack=display.getCloneItemStack(level,mounted,false);
+            if (stack.isEmpty()) return new Sample(null,null,0,"附着展品无法选取");
         } else {
             if (state.isAir()) return new Sample(null,null,0,"空气 / 缺失");
             block=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();

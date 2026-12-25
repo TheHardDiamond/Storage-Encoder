@@ -60,6 +60,29 @@ public final class Smoke implements FabricClientGameTest {
                 // Two rows at different heights. The first selected coordinate is index zero.
                 var first=p.east(4).south(6);
                 var signs=first.above(7);
+                var wall=first.above(11);
+                var mounts=java.util.List.of(Blocks.SHELF_MUSHROOM,Blocks.WALL_TORCH,Blocks.SOUL_WALL_TORCH,
+                        Blocks.COPPER_WALL_TORCH,Blocks.REDSTONE_WALL_TORCH,Blocks.OAK_SHELF,Blocks.BAMBOO_SHELF,
+                        Blocks.LADDER,Blocks.STONE_BUTTON,Blocks.LEVER,Blocks.OAK_WALL_SIGN,Blocks.END_ROD);
+                for (int i=0;i<16;i++) level.setBlockAndUpdate(wall.north(i),Blocks.CALCITE.defaultBlockState());
+                for (int i=0;i<mounts.size();i++) {
+                    var shown=mounts.get(i).defaultBlockState();
+                    var face=i%2==0 ? Direction.EAST : Direction.WEST;
+                    shown=shown.setValue(shown.hasProperty(BlockStateProperties.FACING)?
+                            BlockStateProperties.FACING:BlockStateProperties.HORIZONTAL_FACING,face);
+                    level.setBlockAndUpdate(wall.north(i).relative(face),shown);
+                }
+                level.setBlockAndUpdate(wall.north(12).below(),Blocks.OAK_TRAPDOOR.defaultBlockState()
+                        .setValue(BlockStateProperties.OPEN,true));
+                level.setBlockAndUpdate(wall.north(13).below(),Blocks.IRON_TRAPDOOR.defaultBlockState());
+                level.setBlockAndUpdate(wall.north(14).east(),Blocks.OBSERVER.defaultBlockState()
+                        .setValue(BlockStateProperties.FACING,Direction.EAST));
+                level.setBlockAndUpdate(wall.north(14).west(),Blocks.OAK_SHELF.defaultBlockState()
+                        .setValue(BlockStateProperties.HORIZONTAL_FACING,Direction.EAST));
+                level.setBlockAndUpdate(wall.north(14).west(2),Blocks.CALCITE.defaultBlockState());
+                for (var face:java.util.List.of(Direction.EAST,Direction.WEST))
+                    level.setBlockAndUpdate(wall.north(15).relative(face),Blocks.WALL_TORCH.defaultBlockState()
+                            .setValue(BlockStateProperties.HORIZONTAL_FACING,face));
                 for (int i=0;i<6;i++) level.setBlockAndUpdate(signs.north(i),Blocks.CALCITE.defaultBlockState());
                 level.setBlockAndUpdate(signs.below(),Blocks.OAK_HANGING_SIGN.defaultBlockState());
                 level.setBlockAndUpdate(signs.north().below(),Blocks.OAK_HANGING_SIGN.defaultBlockState());
@@ -128,6 +151,25 @@ public final class Smoke implements FabricClientGameTest {
                 var first=p.east(4).south(6);
                 var signs=first.above(7);
                 var row=new Lane(false,2,new Line(WorldIO.point(signs),WorldIO.point(signs.north(5))));
+                var wall=first.above(11);
+                var mountedRow=new Lane(false,6,new Line(WorldIO.point(wall),WorldIO.point(wall.north(15))));
+                mod.world.scan(mountedRow,true);
+                var mountedView=new Model();
+                mountedView.lanes.put("L6",mountedRow);
+                var mountedItems=java.util.List.of(Items.SHELF_MUSHROOM,Items.TORCH,Items.SOUL_TORCH,Items.COPPER_TORCH,
+                        Items.REDSTONE_TORCH,Items.OAK_SHELF,Items.BAMBOO_SHELF,Items.LADDER,Items.STONE_BUTTON,
+                        Items.LEVER,Items.OAK_SIGN,Items.END_ROD,Items.OAK_TRAPDOOR,Items.IRON_TRAPDOOR,Items.CALCITE);
+                var mountedEntries=mountedView.entries();
+                if (mountedEntries.size()!=16 || !"同格多个展品".equals(mountedRow.raw.get(15).issue()))
+                    throw new AssertionError("Mounted conflict "+mountedRow.raw);
+                for (int i=0;i<mountedItems.size();i++) {
+                    var e=mountedEntries.get(i);
+                    var item=mod.world.stack(e.sample());
+                    if (item.getItem()!=mountedItems.get(i) || e.index()!=i || e.group()!=i/10+1 || e.slot()!=i%10+1)
+                        throw new AssertionError("Mounted exhibit "+i+" "+item+" "+e.sample());
+                }
+                if (mod.world.stack(mod.world.read(WorldIO.point(wall.north(14).west(2)))).getItem()!=Items.OAK_SHELF)
+                    throw new AssertionError("Adjacent lane shelf");
                 mod.world.scan(row,true);
                 var sight=new Model();
                 sight.lanes.put("L2",row);
@@ -145,6 +187,12 @@ public final class Smoke implements FabricClientGameTest {
                 try {
                     mc.hitResult=new BlockHitResult(Vec3.atCenterOf(signs.below()),Direction.NORTH,signs.below(),false);
                     if (!mod.world.aim().equals(WorldIO.point(signs))) throw new AssertionError("Sign endpoint");
+                    for (int i:java.util.List.of(1,6,11,12,13)) {
+                        var support=wall.north(i);
+                        var exhibit=support.relative(i>=12?Direction.DOWN:i%2==0?Direction.EAST:Direction.WEST);
+                        mc.hitResult=new BlockHitResult(Vec3.atCenterOf(exhibit),Direction.NORTH,exhibit,false);
+                        if (!mod.world.aim().equals(WorldIO.point(support))) throw new AssertionError("Mounted endpoint "+i);
+                    }
                 } finally { mc.hitResult=hit; }
                 var seats=first.west().south(2);
                 var seatRow=new Lane(false,4,new Line(WorldIO.point(seats),WorldIO.point(seats.north(15))));

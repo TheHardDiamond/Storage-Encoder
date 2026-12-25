@@ -186,7 +186,7 @@ final class Panel extends GuiCompat {
         }).active=lane!=null;
         label(mod.coverage()+"   ·   扫描半径 32 格",2,143,ACCENT);
         label("连续标记时按 "+mod.mark.getTranslatedKeyMessage().getString()+" 依次记录两端，通道号自动递增",2,160,TEXT);
-        label("展示框标背板，坐垫和珊瑚标下方基座，悬挂式告示牌标上方支撑。",2,177,MUTED);
+        label("壁挂展品标背板，坐垫和珊瑚标基座，悬挂牌和活板门标上方支撑。",2,177,MUTED);
         label("长通道请走动补扫。连续占位隐藏，原编号不变。",2,193,MUTED);
     }
     private void boxes() {
