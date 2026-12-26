@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.*;
 import static dev.storageencoder.Model.*;
@@ -85,6 +86,10 @@ final class WorldIO {
     private static boolean onTop(BlockState state) {
         Block block=state.getBlock();
         return block instanceof FlowerPotBlock || block instanceof BasePressurePlateBlock
+                || block instanceof CarpetBlock || block instanceof MossyCarpetBlock
+                || block instanceof SnowLayerBlock || block instanceof FlowerBedBlock || block instanceof LeafLitterBlock
+                || block instanceof FireflyBushBlock || block instanceof ChorusFlowerBlock
+                || block instanceof SmallDripleafBlock || block instanceof BigDripleafBlock || block instanceof BigDripleafStemBlock
                 || block instanceof BaseCoralPlantTypeBlock && !(block instanceof BaseCoralWallFanBlock)
                 || block instanceof ChainBlock && state.getValue(BlockStateProperties.AXIS).isHorizontal();
     }
@@ -134,7 +139,16 @@ final class WorldIO {
             return point(anchor(frame));
         if (mc.hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK) {
             BlockPos at=hit.getBlockPos();
-            Direction face=backingForHit(level.getBlockState(at),hit.getDirection());
+            var state=level.getBlockState(at);
+            Direction face=backingForHit(state,hit.getDirection());
+            // A tall plant has one lane position even when the crosshair hits its top.
+            if (state.is(Blocks.SMALL_DRIPLEAF) && state.getValue(DoublePlantBlock.HALF)==DoubleBlockHalf.UPPER
+                    && level.getBlockState(at.below()).is(Blocks.SMALL_DRIPLEAF)) at=at.below();
+            if (state.is(Blocks.BIG_DRIPLEAF) || state.is(Blocks.BIG_DRIPLEAF_STEM)) {
+                while (level.getBlockState(at.below()).is(Blocks.BIG_DRIPLEAF_STEM)) at=at.below();
+            }
+            if (state.getBlock() instanceof MossyCarpetBlock && !state.getValue(MossyCarpetBlock.BASE)
+                    && level.getBlockState(at.below()).is(state.getBlock())) at=at.below();
             if (face!=null && !level.isEmptyBlock(at.relative(face))) at=at.relative(face);
             return point(at);
         }
@@ -198,11 +212,12 @@ final class WorldIO {
             return new Sample(null,null,0,"同格多个展品");
         String block=null;
         ItemStack stack;
+        boolean wetCoralBase=(state.getBlock() instanceof LeavesBlock || state.getBlock() instanceof MangroveRootsBlock)
+                && state.getValue(BlockStateProperties.WATERLOGGED);
         if (!cushions.isEmpty()) {
             stack=cushions.getFirst().getPickResult();
             if (stack==null || stack.isEmpty()) return new Sample(null,null,0,"坐垫无法选取");
-        } else if ((state.getBlock() instanceof LeavesBlock || state.getBlock() instanceof MangroveRootsBlock)
-                && state.getValue(BlockStateProperties.WATERLOGGED)) {
+        } else if (wetCoralBase) {
             // Keep the row's original coordinate, but pick the exhibit one block above.
             // Never collapse adjacent coral exhibits into a run of placeholders.
             BlockPos above=at.above();
@@ -225,6 +240,8 @@ final class WorldIO {
             if (display.getBlock() instanceof FlowerPotBlock pot) {
                 // The pot's block item does not identify the plant inside it.
                 stack=new ItemStack(pot.getPotted()==Blocks.AIR ? Blocks.FLOWER_POT : pot.getPotted());
+            } else if (display.is(Blocks.BIG_DRIPLEAF_STEM)) {
+                stack=new ItemStack(Blocks.BIG_DRIPLEAF);
             } else {
                 stack=new ItemStack(display.getBlock());
                 if (stack.isEmpty()) stack=display.getCloneItemStack(level,exhibit,false);
@@ -241,8 +258,10 @@ final class WorldIO {
         int limit=stack.getMaxStackSize();
         var ops=level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
         JsonElement data=ItemStack.CODEC.encodeStart(ops,stack.copyWithCount(1)).result().orElse(null);
+        String support=!state.isAir() && !wetCoralBase && (mounted!=null || !frames.isEmpty() || !cushions.isEmpty())
+                ? BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString() : null;
         return new Sample(block,data,limit,data==null ? "组件无法保存" :
-                limit==64 || limit==16 ? null : "不支持堆叠 "+limit);
+                limit==64 || limit==16 ? null : "不支持堆叠 "+limit,support);
     }
 
     // Accumulate only nearby cells. Long rows can cross entity tracking or chunk boundaries.
@@ -251,6 +270,7 @@ final class WorldIO {
     }
     int scan(Lane lane, boolean refresh, BitSet visited) {
         int changed=0;
+        boolean resetProgress=false;
         for (int i=0;i<lane.raw.size();i++) {
             if (visited!=null && visited.get(i)) continue;
             if (!refresh && lane.raw.get(i)!=null) continue;
@@ -263,11 +283,12 @@ final class WorldIO {
             // An unchanged reading also counts, but distant or unloaded cells do not.
             if (visited!=null) visited.set(i);
             if (!next.equals(lane.raw.get(i))) {
-                decoded.remove(lane.raw.set(i,next));
+                decoded.remove(lane.raw.get(i));
+                resetProgress |= lane.replace(i,next);
                 changed++;
             }
         }
-        if (changed>0) model.progress.keySet().removeIf(k->k.startsWith(laneKey(lane.right,lane.number)+"/"));
+        if (resetProgress) model.progress.keySet().removeIf(k->k.startsWith(laneKey(lane.right,lane.number)+"/"));
         return changed;
     }
 }

@@ -92,6 +92,25 @@ public final class LogicTest {
         Lane lane=new Lane(false,2,new Line(p,new Point(100,65,87)));
         model.lanes.put("L2",lane);
         Sample a=block("a",64),b=block("b",64),gap=block("gap",64),frame=block(null,16);
+        var display=new Sample(null,frame.item(),16,null,"gap");
+        var gaps=new Model();
+        var strip=new Lane(false,1,new Line(p,new Point(109,65,100)));
+        gaps.lanes.put("L1",strip);
+        strip.raw=new ArrayList<>(List.of(gap,display,gap,display,a,gap,b,a,display,gap));
+        check(gaps.hiddenEntries().stream().map(Entry::index).toList().equals(List.of(0,2,9)));
+        check(gaps.entries().stream().map(Entry::index).toList().equals(List.of(1,3,4,5,6,7,8)));
+        gaps.setVisible(gaps.hiddenEntries().get(1),true);
+        gaps.setVisible(gaps.entries().getFirst(),false);
+        gaps.reverseNumbers=true;
+        gaps.swapLaneSides();
+        check(gaps.hiddenEntries().stream().map(Entry::id).toList().equals(List.of("R1/9","R1/1","R1/0")));
+        check(gaps.entries().getLast().slot()==8);
+        check(!strip.replace(1,display) && strip.hidden(1));
+        check(strip.replace(1,a) && !strip.hidden(1) && !strip.hidden(0));
+        check(!strip.replace(3,frame) && !strip.hidden(2));
+        check(strip.replace(8,frame) && !strip.hidden(9));
+        check(strip.replace(8,display) && strip.hidden(9));
+        check(strip.replace(2,b) && strip.visibility.get(2)==null);
         check(model.entries().isEmpty());
         lane.raw=new ArrayList<>(List.of(gap,gap,a,gap,b,frame,frame,a,gap,gap,gap,b,gap,gap));
         var items=model.entries();
@@ -204,6 +223,14 @@ public final class LogicTest {
         net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup).forEach(c->c.apply());
         check(new ItemStack(Items.ENDER_PEARL).getMaxStackSize()==16);
         check(new ItemStack(Items.STONE).getMaxStackSize()==64);
+        for (DyeColor color:DyeColor.values()) check(WorldIO.backing(Blocks.CARPET.pick(color).defaultBlockState())==Direction.DOWN);
+        for (Block display:List.of(Blocks.MOSS_CARPET,Blocks.PALE_MOSS_CARPET,Blocks.SNOW,Blocks.PINK_PETALS,
+                Blocks.WILDFLOWERS,Blocks.LEAF_LITTER,Blocks.CHORUS_FLOWER,Blocks.FIREFLY_BUSH,Blocks.SMALL_DRIPLEAF,
+                Blocks.BIG_DRIPLEAF,Blocks.BIG_DRIPLEAF_STEM)) {
+            for (var state:display.getStateDefinition().getPossibleStates()) check(WorldIO.backing(state)==Direction.DOWN);
+        }
+        for (Block ordinary:List.of(Blocks.SNOW_BLOCK,Blocks.POWDER_SNOW,Blocks.MOSS_BLOCK,Blocks.END_STONE,Blocks.CHORUS_PLANT))
+            check(WorldIO.backing(ordinary.defaultBlockState())==null);
         for (Block layer:List.of(Blocks.GLOW_LICHEN,Blocks.SCULK_VEIN)) {
             Direction[] dirs=Direction.values();
             for (int mask=1;mask<(1<<dirs.length);mask++) {

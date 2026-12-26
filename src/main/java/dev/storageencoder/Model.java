@@ -37,13 +37,23 @@ final class Model {
         @Override public String toString() { return first + (second == null ? "" : " 双"); }
     }
 
-    // Frames, cushions and coral above waterlogged supports have no placeholder block ID.
-    record Sample(String blockId, JsonElement item, int limit, String issue) {}
+    // Only a bare block can be a gap. A mounted exhibit retains its backing for its neighbours.
+    record Sample(String blockId, JsonElement item, int limit, String issue, String supportId) {
+        Sample(String blockId, JsonElement item, int limit, String issue) {
+            this(blockId,item,limit,issue,null);
+        }
+        boolean sameReading(Sample other) {
+            return other!=null && Objects.equals(blockId,other.blockId) && Objects.equals(item,other.item)
+                    && limit==other.limit && Objects.equals(issue,other.issue);
+        }
+    }
     static final class Lane {
         boolean right;
         int number;
         Line line;
         List<Sample> raw;
+        // Physical indices survive reversed numbering and swapping sides. Absent on legacy lanes.
+        Map<Integer,Boolean> visibility;
         Lane(boolean right, int n, Line line) {
             this.right=right;
             number=n;
@@ -52,6 +62,22 @@ final class Model {
         }
         String label() { return side(right)+number+" 道"; }
         boolean ready() { return !raw.contains(null); }
+        boolean hidden(int i) {
+            if (i<0 || i>=raw.size() || raw.get(i)==null) return false;
+            Boolean show=visibility==null ? null : visibility.get(i);
+            return show==null ? placeholder(raw,i) : !show;
+        }
+        // Return whether the effective list changed. Learning a backing on upgrade alone
+        // must not reset the lane's deposit progress.
+        boolean replace(int i,Sample next) {
+            boolean left=hidden(i-1),right=hidden(i+1);
+            Sample old=raw.set(i,next);
+            if (!next.sameReading(old)) {
+                if (visibility!=null) visibility.remove(i);
+                return true;
+            }
+            return left!=hidden(i-1) || right!=hidden(i+1);
+        }
     }
     record Entry(Lane lane, int index, Sample sample,boolean reversed) {
         Entry(Lane lane,int index,Sample sample) { this(lane,index,sample,false); }
@@ -134,11 +160,13 @@ final class Model {
     }
     static boolean placeholder(List<Sample> row, int i) {
         Sample current = row.get(i);
-        if (current == null || current.blockId == null) return false;
+        if (current == null || current.blockId == null || current.issue!=null) return false;
         return sameBlock(current, row, i-1) || sameBlock(current, row, i+1);
     }
     private static boolean sameBlock(Sample s,List<Sample> row,int i) {
-        return i>=0 && i<row.size() && row.get(i)!=null && s.blockId.equals(row.get(i).blockId);
+        if (i<0 || i>=row.size()) return false;
+        Sample neighbor=row.get(i);
+        return neighbor!=null && (s.blockId.equals(neighbor.blockId) || s.blockId.equals(neighbor.supportId));
     }
 
     Map<String,Lane> lanes = new LinkedHashMap<>();
@@ -154,14 +182,24 @@ final class Model {
     boolean highlight=true, hidden=false, looseOrder=false;
     int count(int limit) { return limit==16 ? count16 : count64; }
     List<Entry> entries() { return entries(false); }
-    List<Entry> entries(boolean includePartial) {
+    List<Entry> entries(boolean includePartial) { return entries(includePartial,false); }
+    List<Entry> hiddenEntries() { return entries(false,true); }
+    void setVisible(Entry e,boolean show) {
+        Lane lane=e.lane;
+        if (lanes.get(laneKey(lane.right,lane.number))!=lane || !e.sample.equals(lane.raw.get(e.index)))
+            throw new IllegalArgumentException("扫描结果已变化，请重新打开列表");
+        if (lane.visibility==null) lane.visibility=new HashMap<>();
+        lane.visibility.put(e.index,show);
+        progress.remove(e.id());
+    }
+    private List<Entry> entries(boolean includePartial,boolean hiddenOnly) {
         List<Entry> out=new ArrayList<>();
         lanes.values().stream().filter(l->includePartial || l.ready())
                 .sorted(Comparator.comparing((Lane l)->l.right).thenComparingInt(l->l.number))
                 .forEach(l->{
                     for (int n=0;n<l.raw.size();n++) {
                         int i=reverseNumbers?l.raw.size()-1-n:n;
-                        if (l.raw.get(i)!=null && !placeholder(l.raw,i)) out.add(new Entry(l,i,l.raw.get(i),reverseNumbers));
+                        if (l.raw.get(i)!=null && l.hidden(i)==hiddenOnly) out.add(new Entry(l,i,l.raw.get(i),reverseNumbers));
                     }
                 });
         return out;

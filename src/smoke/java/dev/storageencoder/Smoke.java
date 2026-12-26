@@ -7,6 +7,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.SegmentableBlock;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.decoration.Cushion;
@@ -53,6 +56,11 @@ public final class Smoke implements FabricClientGameTest {
                     Blocks.DEAD_FIRE_CORAL,Blocks.DEAD_HORN_CORAL,Blocks.DEAD_TUBE_CORAL_FAN,Blocks.DEAD_BRAIN_CORAL_FAN,
                     Blocks.DEAD_BUBBLE_CORAL_FAN,Blocks.DEAD_FIRE_CORAL_FAN,Blocks.DEAD_HORN_CORAL_FAN,Blocks.DEAD_HORN_CORAL_FAN);
             var far=p.east(40).above(5);
+            var floor=p.west(5).above(12).south(12);
+            var floorBlocks=new java.util.ArrayList<>(java.util.List.of(Blocks.CHORUS_FLOWER,Blocks.SMALL_DRIPLEAF,
+                    Blocks.BIG_DRIPLEAF,Blocks.BIG_DRIPLEAF_STEM,Blocks.FIREFLY_BUSH,Blocks.PINK_PETALS,
+                    Blocks.WILDFLOWERS,Blocks.LEAF_LITTER,Blocks.SNOW,Blocks.SNOW,Blocks.MOSS_CARPET,Blocks.PALE_MOSS_CARPET));
+            for (var dye:DyeColor.values()) floorBlocks.add(Blocks.CARPET.pick(dye));
             game.getServer().runOnServer(server->{
                 game.getConnection().getServerPlayer().setGameMode(net.minecraft.world.level.GameType.CREATIVE);
                 var level=server.overworld();
@@ -71,6 +79,24 @@ public final class Smoke implements FabricClientGameTest {
                 level.setBlockAndUpdate(splitChest.east(),Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE,ChestType.RIGHT));
                 // Two rows at different heights. The first selected coordinate is index zero.
                 var first=p.east(4).south(6);
+                for (int i=0;i<floorBlocks.size();i++) {
+                    var support=floor.north(i);
+                    var top=support.above();
+                    var display=floorBlocks.get(i);
+                    level.setBlockAndUpdate(support,(i==0?Blocks.END_STONE:i<8?Blocks.MOSS_BLOCK:Blocks.CALCITE).defaultBlockState());
+                    var state=display.defaultBlockState();
+                    if (display==Blocks.SMALL_DRIPLEAF) {
+                        DoublePlantBlock.placeAt(level,state,top,3);
+                    } else if (display==Blocks.BIG_DRIPLEAF_STEM) {
+                        level.setBlock(top,state,2);
+                        level.setBlock(top.above(),state,2);
+                        level.setBlockAndUpdate(top.above(2),Blocks.BIG_DRIPLEAF.defaultBlockState());
+                    } else {
+                        if (state.hasProperty(SegmentableBlock.AMOUNT)) state=state.setValue(SegmentableBlock.AMOUNT,4);
+                        if (i==9) state=state.setValue(SnowLayerBlock.LAYERS,8);
+                        level.setBlockAndUpdate(top,state);
+                    }
+                }
                 for (int i=0;i<potBlocks.size();i++) {
                     var base=garden.west(i/10).north(i%10);
                     level.setBlockAndUpdate(base,Blocks.CALCITE.defaultBlockState());
@@ -195,6 +221,7 @@ public final class Smoke implements FabricClientGameTest {
                     level.setBlockAndUpdate(above,exhibit);
                 }
                 int offset=0;
+                level.setBlockAndUpdate(p.above(3).south(3),Blocks.GLASS.defaultBlockState());
                 for (Direction face:java.util.List.of(Direction.UP,Direction.DOWN,Direction.EAST)) {
                     var support=p.above(3).south(offset++);
                     level.setBlockAndUpdate(support,Blocks.GLASS.defaultBlockState());
@@ -223,6 +250,27 @@ public final class Smoke implements FabricClientGameTest {
                     }
                 }
                 System.out.println("Verified "+potBlocks.size()+" pot variants at both heights");
+                var floorLane=new Lane(false,9,new Line(WorldIO.point(floor),WorldIO.point(floor.north(floorBlocks.size()-1))));
+                mod.world.scan(floorLane,true);
+                var floorView=new Model();
+                floorView.lanes.put("L9",floorLane);
+                var floorEntries=floorView.entries();
+                if (floorEntries.size()!=floorBlocks.size()) throw new AssertionError("Collapsed floor exhibits "+floorLane.raw);
+                var previousHit=mc.hitResult;
+                try {
+                    for (int i=0;i<floorBlocks.size();i++) {
+                        var expected=i==3?Items.BIG_DRIPLEAF:floorBlocks.get(i).asItem();
+                        var e=floorEntries.get(i);
+                        if (e.index()!=i || e.sample().issue()!=null || mod.world.stack(e.sample()).getItem()!=expected)
+                            throw new AssertionError("Expected floor exhibit "+expected+" at "+i+" got "+e);
+                        for (int dy=1;dy<=(i==1?2:i==3?3:1);dy++) {
+                            var top=floor.north(i).above(dy);
+                            mc.hitResult=new BlockHitResult(Vec3.atCenterOf(top),Direction.UP,top,false);
+                            if (!mod.world.aim().equals(floorLane.line.at(i))) throw new AssertionError("Floor endpoint "+i+" "+dy);
+                        }
+                    }
+                } finally { mc.hitResult=previousHit; }
+                System.out.println("Verified "+floorEntries.size()+" floor exhibits and their endpoints");
                 var layer=first.above(15);
                 var layers=new Lane(false,7,new Line(WorldIO.point(layer),WorldIO.point(layer.north(4))));
                 mod.world.scan(layers,true);
@@ -241,7 +289,7 @@ public final class Smoke implements FabricClientGameTest {
                         mod.world.stack(mod.world.read(WorldIO.point(layer.north().east(2)))).getItem()!=Items.GLOW_LICHEN)
                     throw new AssertionError("Wrong adjacent backing");
                 var signs=first.above(7);
-                var row=new Lane(false,2,new Line(WorldIO.point(signs),WorldIO.point(signs.north(5))));
+                var row=new Lane(false,2,new Line(WorldIO.point(signs),WorldIO.point(signs.north(4))));
                 var wall=first.above(11);
                 var mountedRow=new Lane(false,6,new Line(WorldIO.point(wall),WorldIO.point(wall.north(15))));
                 mod.world.scan(mountedRow,true);
@@ -251,8 +299,11 @@ public final class Smoke implements FabricClientGameTest {
                         Items.REDSTONE_TORCH,Items.OAK_SHELF,Items.BAMBOO_SHELF,Items.LADDER,Items.STONE_BUTTON,
                         Items.LEVER,Items.OAK_SIGN,Items.END_ROD,Items.OAK_TRAPDOOR,Items.IRON_TRAPDOOR,Items.CALCITE);
                 var mountedEntries=mountedView.entries();
-                if (mountedEntries.size()!=16 || !"同格多个展品".equals(mountedRow.raw.get(15).issue()))
+                if (mountedEntries.size()!=15 || mountedView.hiddenEntries().getFirst().index()!=14
+                        || !"同格多个展品".equals(mountedRow.raw.get(15).issue()))
                     throw new AssertionError("Mounted conflict "+mountedRow.raw);
+                mountedView.setVisible(mountedView.hiddenEntries().getFirst(),true);
+                mountedEntries=mountedView.entries();
                 for (int i=0;i<mountedItems.size();i++) {
                     var e=mountedEntries.get(i);
                     var item=mod.world.stack(e.sample());
@@ -267,7 +318,12 @@ public final class Smoke implements FabricClientGameTest {
                 var actual=sight.entries();
                 var signItems=java.util.List.of(Items.OAK_HANGING_SIGN,Items.OAK_HANGING_SIGN,
                         Items.BAMBOO_HANGING_SIGN,Items.CHERRY_HANGING_SIGN);
-                if (actual.size()!=signItems.size()) throw new AssertionError("Sign count "+row.raw);
+                if (actual.size()!=signItems.size() || sight.hiddenEntries().getFirst().index()!=4)
+                    throw new AssertionError("Sign count "+row.raw);
+                var frames=new Lane(true,9,new Line(WorldIO.point(p.above(3).south(3)),WorldIO.point(p.above(3))));
+                mod.world.scan(frames,true);
+                if (!frames.hidden(0) || frames.hidden(1) || frames.hidden(2) || frames.hidden(3))
+                    throw new AssertionError("Frame gap "+frames.raw);
                 for (int i=0;i<actual.size();i++) {
                     var entry=actual.get(i);
                     var stack=mod.world.stack(entry.sample());
@@ -388,6 +444,27 @@ public final class Smoke implements FabricClientGameTest {
             test.getInput().pressKey(mod.open);
             test.waitForScreen(Panel.class);
             test.takeScreenshot("items");
+            test.runOnClient(mc->{
+                var panel=(Panel)mc.gui.screen();
+                press(panel,"移除");
+                press(panel,"已隐藏");
+                var model=mod.model();
+                var lane=model.lanes.get("L1");
+                mod.world.scan(lane,true);
+                if (!lane.hidden(0) || model.hiddenEntries().size()!=1 || model.entries().size()!=3)
+                    throw new AssertionError("Manual removal or rescan");
+                try {
+                    if (!new WorldIO(mc).model.lanes.get("L1").hidden(0)) throw new AssertionError("Lost override");
+                } catch (java.io.IOException e) { throw new AssertionError(e); }
+            });
+            test.takeScreenshot("hidden");
+            test.runOnClient(mc->{
+                var panel=(Panel)mc.gui.screen();
+                press(panel,"恢复");
+                press(panel,"返回物品");
+                if (!mod.model().hiddenEntries().isEmpty() || !mod.model().entries().getFirst().id().equals("L1/0"))
+                    throw new AssertionError("Restore original index");
+            });
             test.runOnClient(mc->{
                 var base=p.east(7).south(6);
                 var lane=new Lane(false,3,new Line(WorldIO.point(base),WorldIO.point(base.north(6))));

@@ -37,6 +37,13 @@ final class FillTest {
         model.lanes.put("L1",l);
         var items=Map.of(a,new ItemStack(Items.STONE),b,new ItemStack(Items.DIRT),c,new ItemStack(Items.ENDER_PEARL));
         var group=new Address(Kind.GROUP,1,64,false);
+        model.setVisible(model.entries().get(1),false);
+        for (Kind kind:Kind.values()) {
+            var filtered=new FillPlan(model,new Address(kind,kind==Kind.SLOT?2:1,64,false),false,items::get);
+            check(filtered.products.stream().noneMatch(product->product.stack().getItem()==Items.DIRT));
+        }
+        model.setVisible(model.hiddenEntries().getFirst(),true);
+        check(new FillPlan(model,group,false,items::get).products.size()==2);
         var pearl=new Address(Kind.GROUP,1,16,false);
         for (var addr:sequence(5,10)) check(Address.parse(addr.key(true)).equals(addr));
         var m=ChestMenu.sixRows(3,bag);

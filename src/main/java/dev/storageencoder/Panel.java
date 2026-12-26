@@ -13,7 +13,8 @@ final class Panel extends GuiCompat {
     private final Model data;
     private final Point aimed;
     int left,top,w,h;
-    boolean heldOnly,removing,parts,doubleLane=true;
+    boolean heldOnly,showHidden,removing,parts,doubleLane=true;
+    int otherPage;
     private enum Swap { LANES, BOXES, SELECTED }
     private Swap pendingSwap;
     int previewSize=54,thresholdLimit=16;
@@ -97,14 +98,21 @@ final class Panel extends GuiCompat {
 
     private void items() {
         ItemStack held=mod.world.mc.player.getMainHandItem();
-        List<Entry> rows=data.entries();
+        List<Entry> rows=showHidden?data.hiddenEntries():data.entries();
         if (heldOnly) rows.removeIf(e->held.isEmpty() || !ItemStack.isSameItemSameComponents(held,mod.world.stack(e.sample())));
         int perPage=(h-116)/23;
         int pages=Math.max(1,(rows.size()+perPage-1)/perPage);
         mod.page=Math.clamp(mod.page,0,pages-1);
         int base=mod.page*perPage;
-        button(0,48,74,heldOnly?"显示全部":"仅看手持",()->{heldOnly=!heldOnly;mod.page=0;refresh();});
-        button(77,48,68,"未完成",()->{
+        button(0,48,63,heldOnly?"显示全部":"仅看手持",()->{heldOnly=!heldOnly;mod.page=otherPage=0;refresh();});
+        button(66,48,66,showHidden?"返回物品":"已隐藏",()->{
+            showHidden=!showHidden;
+            int previous=mod.page;
+            mod.page=otherPage;
+            otherPage=previous;
+            refresh();
+        });
+        if (!showHidden) button(135,48,54,"未完成",()->{
             for (int j=1;j<=rows.size();j++) {
                 int i=(base+perPage-1+j)%rows.size();
                 if (mod.mask(rows.get(i))!=7 && rows.get(i).sample().issue()==null) {
@@ -115,9 +123,10 @@ final class Panel extends GuiCompat {
             }
             mod.message="没有待处理物品";
         });
-        label(rows.size()+" 项 · "+rows.stream().filter(e->mod.mask(e)==7).count()+" 已完成",152,53,MUTED);
+        if (showHidden) label("已隐藏 "+rows.size()+" 项 · 恢复后按原编号分箱",137,53,GOLD);
+        else label(rows.size()+" 项 · "+rows.stream().filter(e->mod.mask(e)==7).count()+" 已完成",194,53,MUTED);
         if (rows.isEmpty()) {
-            label(heldOnly?"未找到手持物品":"暂无物品，请先在通道页标记起点和终点",6,84,TEXT);
+            label(heldOnly?"未找到手持物品":showHidden?"暂无隐藏项":"暂无物品，请检查通道或已隐藏列表",6,84,TEXT);
             label(mod.coverage()+" · 整条扫完才会列出",6,103,MUTED);
         }
         for (int i=0;i<perPage && base+i<rows.size();i++) {
@@ -128,21 +137,32 @@ final class Panel extends GuiCompat {
             String error=row.sample().issue();
             if (error==null && stack.isEmpty()) error="需重扫";
             int color=error!=null?GOLD:current?ACCENT:TEXT;
+            int end=w-(showHidden?47:91);
             layers.add(g->{
-                g.fill(left,top+y,left+w-56,top+y+21,current?0xff204a46:0xff25303b);
+                g.fill(left,top+y,left+end,top+y+21,current?0xff204a46:0xff25303b);
                 if (!stack.isEmpty()) g.item(stack,left+3,top+y+2);
             });
             label(row.label(),23,y+6,color,101);
             String item=error!=null?error:stack.getHoverName().getString();
-            label(item,125,y+6,color,w-237);
-            label((row.sample().limit()==0?"—":row.sample().limit())+"  "+Integer.bitCount(bits)+"/3",w-108,y+6,
-                    bits==7?ACCENT:MUTED);
-            button(w-54,y+1,54,current?"进行中":bits==7?"复查":"分箱",()->{
+            label(item,125,y+6,color,end-179);
+            if (showHidden) {
+                boolean manual=row.lane().visibility!=null && Boolean.FALSE.equals(row.lane().visibility.get(row.index()));
+                label(manual?"手动移除":"自动占位",end-46,y+6,manual?GOLD:MUTED);
+            } else label((row.sample().limit()==0?"—":row.sample().limit())+"  "+Integer.bitCount(bits)+"/3",end-50,y+6,
+                        bits==7?ACCENT:MUTED);
+            if (!showHidden) button(end+2,y+1,42,current?"进行中":bits==7?"复查":"分箱",()->{
                 mod.begin(row);
                 onClose();
             }).active=error==null && !current;
+            button(w-45,y+1,45,showHidden?"恢复":"移除",()->{
+                data.setVisible(row,showHidden);
+                mod.cancel();
+                mod.message=row.label()+(showHidden?" 已恢复":" 已移除，可在“已隐藏”中恢复");
+                mod.save();
+                refresh();
+            });
             layers.add(g->{
-                if (mouseX>=left && mouseX<left+w-56 && mouseY>=top+y && mouseY<top+y+21) {
+                if (mouseX>=left && mouseX<left+end && mouseY>=top+y && mouseY<top+y+21) {
                     String tip=(stack.isEmpty()?item:stack.getHoverName().getString())+" · "+row.lane().line.at(row.index())
                             +(row.sample().blockId()==null?"":" · "+row.sample().blockId());
                     g.setTooltipForNextFrame(font,Component.literal(tip),mouseX,mouseY);
